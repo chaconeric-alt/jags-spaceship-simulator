@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JAGS Combat Viewer</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>JAGS Combat Viewer</h1>
+  <nav aria-label="Screens">
+    <button data-screen="setup" aria-current="page">Set up</button>
+    <button data-screen="results" disabled>Results</button>
+    <button data-screen="watch" disabled>Watch a fight</button>
+  </nav>
+  <div class="sheet"><span id="book"></span>
+    <button id="load" class="plain">Load a ships spreadsheet</button><button id="reset" class="plain" hidden>Use the original ships</button>
+    <input type="file" id="file" accept=".xlsx" hidden></div>
+</header>
+<div id="notice" role="alert" hidden></div>
+<main>
+  <section id="setup" class="screen">
+    <aside>
+      <h2>Ships</h2>
+      <input type="search" id="find" placeholder="Find a ship, hull or weapon" aria-label="Find a ship, hull or weapon">
+      <div id="ships"></div>
+    </aside>
+    <div class="table">
+      <div class="modes" role="radiogroup" aria-label="Kind of run">
+        <label><input type="radio" name="mode" value="battle" checked><span><b>One battle</b> Everyone fights at once, one ship or several a side</span></label>
+        <label><input type="radio" name="mode" value="spread"><span><b>One against a spread</b> Side A fights each opponent in turn, starting fresh every time</span></label>
+      </div>
+      <div class="sides"><div id="sideA" class="side a"></div><div id="sideB" class="side b"></div></div>
+    </div>
+    <form id="run">
+      <label>Starting distance<span><input type="number" id="start" value="10" min="0" max="40" required> ticks</span></label>
+      <label>Fights<span><input type="number" id="fights" value="1" min="1" max="200000" required list="counts"></span></label>
+      <datalist id="counts"><option value="1"><option value="1000"><option value="5000"><option value="10000"></datalist>
+      <label>Captains<select id="adaptive"><option value="1">Adapt every round</option><option value="">Keep one plan (faster)</option></select></label>
+      <label>Round limit<span><input type="number" id="limit" value="100" min="1" max="500" required></span></label>
+      <label>Random seed<span><input type="number" id="seed" min="0" placeholder="New each run"></span></label>
+      <label class="check"><input type="checkbox" id="charged"> Slow weapons start charged</label>
+      <button class="go" id="go">Run the fight</button>
+    </form>
+  </section>
+  <section id="results" class="screen" hidden></section>
+  <section id="watch" class="screen" hidden></section>
+</main>
+<div id="busy" hidden><div role="status"><b id="busyhead"></b><p id="busytext"></p><div class="bar"><i id="busybar"></i></div></div></div>
+<div id="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

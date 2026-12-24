@@ -1,0 +1,240 @@
+"""Finds how each side should fly, by letting them take turns improving against each other.
+
+A plan gives a captain's orders for each situation: range to hold, posture, success points
+to keep back from movement, gunnery, engineer action, the worst shot a slow weapon takes, and
+(for a ship allowed to run) how much damage makes it break off, and which
+missiles to shoot down, and how much disruption makes the engineer stop to repair.
+A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
+situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
+and the captain re-reads the situation every round.
+
+Each side in turn searches for the best answer to what the other does, and adds it to its list
+of plans. Where one plan beats a second, which beats a third, which beats the first, no single
+plan is best and a captain should mix them; `balance` works out how often to use each. The
+search stops when neither side can find a better answer. It finds the best play of this kind,
+which is not a proof that no cleverer play exists.
+"""
+import numpy as np
+import engine as E
+
+RANGES = [0, 1, 2, 3, 4, 5, 6, 8, 10, 13]
+
+
+def options(S, W, group):
+    """What each order may be set to for one group of ships."""
+    i = int(np.flatnonzero(S[:, E.GROUP] == group)[0]); s = S[i]
+    mine = W[W[:, E.W_SHIP] == i]
+    eng = [E.E_BOOST, E.E_NONE]
+    if s[E.FLYWHEEL]: eng.append(E.E_FLY)
+    if s[E.RECHARGE] and s[E.FIELD]: eng.append(E.E_SHIELD)
+    if s[E.CAPACITOR] and mine[:, E.W_ENERGY].any(): eng.append(E.E_WEAPON)
+    rof2 = len(mine) and mine[:, E.W_ROF].max() > 1 and mine[:, E.W_REA].max() >= 10
+    foe = W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] != s[E.SIDE]))]
+    return {E.P_RANGE: RANGES + ([30] if s[E.GOAL] == E.ESCAPE else []),
+            E.P_POST: [E.OFFENSE, E.DEFENSE, E.BALANCED],
+            E.P_RESERVE: [0, 2, 4, 6],
+            E.P_GUN: [E.VOLLEY, E.AIM] if rof2 else [E.VOLLEY],
+            E.P_ENG: eng,
+            E.P_MIN: [-10, -5, -2, 1, 4] if len(mine) and mine[:, E.W_COOL].any() else [-10],
+            E.P_RUN: [E.NEVER, 200, 150, 100, 67, 33, 1] if s[E.GOAL] == E.CRIPPLE_OR_RUN else [E.NEVER],
+            E.P_PD: [0, 1000, 10**9] if len(foe) and foe[:, E.W_LAUNCH].any() else [0],
+            E.P_FIX: [1, 5, 9, E.NEVER]}
+
+
+def situations(S, W):
+    """Which situations can come up, for each side."""
+    slow = [bool((W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] == k)), E.W_COOL] > 0).any()) for k in (0, 1)]
+    res = []
+    for k in (0, 1):
+        res.append([c + 3 * a + 6 * b for b in range(1 + slow[1 - k]) for a in range(1 + slow[k]) for c in range(3)])
+    return res
+
+
+class Match:
+    def __init__(self, S, W, G=None, forced=None, seed=1):
+        self.S, self.W = S, W
+        self.G = E.DEFAULT_SETTINGS.copy() if G is None else G
+        self.search_G = self.G.copy()         # searching stops fights sooner; the final result does not
+        self.search_G[E.G_MAX] = min(40, self.G[E.G_MAX])
+        self.forced = forced or {}            # {group: {order: value}} fixed by the user
+        self.n_groups = int(S[:, E.GROUP].max()) + 1
+        self.side_groups = [sorted(set(S[S[:, E.SIDE] == k, E.GROUP].tolist())) for k in (0, 1)]
+        self.opts = [options(S, W, g) for g in range(self.n_groups)]
+        for g, f in self.forced.items():
+            for o, v in f.items(): self.opts[g][o] = [v]
+        self.sits = situations(S, W)
+        self.seed = seed
+
+    def start_plan(self):
+        p = np.zeros((self.n_groups, E.SITUATIONS, len(E.PLAN)), np.int64)
+        for g in range(self.n_groups):
+            for o in range(len(E.PLAN)): p[g, :, o] = self.opts[g][o][0]
+            goal = self.S[self.S[:, E.GROUP] == g][0, E.GOAL]
+            if E.P_RANGE not in self.forced.get(g, {}):
+                p[g, :, E.P_RANGE] = 30 if goal == E.ESCAPE else 0 if goal == E.BOARD else 1
+        return p
+
+    def hit_and_run(self, k):
+        """Opening ideas for slow weapons: come in to fire, back off while they recharge."""
+        if not any(s % 6 >= 3 for s in self.sits[k]): return []
+        plans = []
+        for near in (2, 4, 8):
+            p = self.start_plan(); p[:, :, E.P_RANGE] = near
+            for s in range(E.SITUATIONS):
+                if s % 6 >= 3: p[:, s, E.P_RANGE] = 13; p[:, s, E.P_POST] = E.DEFENSE
+            plans.append(self.allowed(p))
+        return plans
+
+    def allowed(self, plan):
+        """A plan from another battle, with any order these ships cannot carry out replaced."""
+        p = plan.copy()
+        for g in range(self.n_groups):
+            for o in range(len(E.PLAN)):
+                bad = ~np.isin(p[g, :, o], self.opts[g][o]); p[g, bad, o] = self.opts[g][o][0]
+        return p
+
+    def merge(self, a, b):
+        """Side 0's orders from a, side 1's from b."""
+        p = a.copy(); p[self.side_groups[1]] = b[self.side_groups[1]]
+        return p
+
+    def score(self, k, plan, foes, n, seed):
+        """Chance that side k reaches its goal, flying `plan` against a mix of enemy plans."""
+        stack = np.stack([self.merge(plan, f) if k == 0 else self.merge(f, plan) for f in foes])
+        w = E.simulate(n, seed, self.S, self.W, stack, self.search_G)[0]
+        return (w[1 + k] + w[3] / 2) / n      # driving the enemy off, or getting away, is half a win
+
+    def improve(self, k, plan, foes, adaptive, quick, careful, seed):
+        """Best response for side k: change one order at a time while it helps."""
+        best = plan.copy(); base = None
+        def attempt(cands):
+            nonlocal best, base
+            if not cands: return False
+            # weed out poor choices cheaply, then compare the best few carefully
+            for n, keep in ((quick // 4, 8), (quick, 3)):
+                sc = [self.score(k, c, foes, n, seed) for c in cands]
+                cands = [cands[j] for j in np.argsort(sc)[::-1][:keep]]
+            if base is None: base = self.score(k, best, foes, careful, seed + 7_000_000)
+            sc = [self.score(k, c, foes, careful, seed + 7_000_000) for c in cands]
+            j = int(np.argmax(sc))
+            if sc[j] > base + 0.35 / careful ** 0.5:
+                best, base = cands[j], sc[j]; return True
+            return False
+        def shuffled(g, block, count, orders):
+            """Plans with several orders changed at once, for choices that only pay off together."""
+            cands = []
+            for _ in range(count):
+                c = best.copy()
+                free = [o for o in range(len(E.PLAN)) if len(self.opts[g][o]) > 1]
+                for o in rng.permutation(free)[:orders]: c[g, block, o] = rng.choice(self.opts[g][o])
+                cands.append(c)
+            return cands
+        rng = np.random.default_rng(seed)
+        passes = 2 if not adaptive else 1
+        for _ in range(passes):
+            changed = False
+            for g in self.side_groups[k]:
+                o = self.opts[g]
+                changed |= attempt(shuffled(g, slice(None), 80, len(E.PLAN)))
+                blocks = [slice(None)] if not adaptive else self.sits[k]
+                for b in blocks:
+                    cands = []
+                    for r in o[E.P_RANGE]:
+                        for q in o[E.P_POST]:
+                            c = best.copy(); c[g, b, E.P_RANGE] = r; c[g, b, E.P_POST] = q
+                            if (c != best).any(): cands.append(c)
+                    changed |= attempt(cands)
+                    changed |= attempt(shuffled(g, b, 40, 3))
+                    for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX):
+                        cands = []
+                        for v in o[x]:
+                            c = best.copy(); c[g, b, x] = v
+                            if (c != best).any(): cands.append(c)
+                        changed |= attempt(cands)
+            if not changed: break
+        return best
+
+    def solve(self, adaptive=True, rounds=10, quick=600, careful=2500, final=10000, start=None, verbose=False):
+        """Grow each side's list of plans with answers to the other's best mix until nothing new helps.
+
+        `start` gives plans from a similar battle to begin from, which saves time.
+        Returns win rates, each side's plans with how often to use them, and what switching could still gain."""
+        pools = [[self.start_plan()] + [self.allowed(p) for p in (start[k] if start else [])] + self.hit_and_run(k) for k in (0, 1)]
+        pay = {}                                  # (i, j) -> each side's score, plan i against plan j
+        gain = [1.0, 1.0]
+        for step in range(rounds):
+            mix = self.balance(pools, pay, careful)
+            ad = adaptive and (step >= 2 or start is not None)
+            fresh = []
+            for k in (0, 1):
+                seed = self.seed * 1_000_003 + step * 20_011 + k * 5_003
+                foes = self.sample(pools[1 - k], mix[1 - k])
+                best = pools[k][int(np.argmax(mix[k]))]
+                new = self.improve(k, best, foes, ad, quick, careful, seed)
+                now = sum(w * self.score(k, p, foes, 8000, seed + 1) for p, w in zip(pools[k], mix[k]) if w > 0)
+                gain[k] = max(0.0, self.score(k, new, foes, 8000, seed + 1) - now)
+                if gain[k] > 0.005: fresh.append((k, new))
+            for k, p in fresh: pools[k].append(p)
+            if verbose: print("  step", step, "gain", [round(g, 3) for g in gain], [np.round(m, 2).tolist() for m in mix])
+            if max(gain) < 0.015 and (ad or not adaptive): break
+        mix = self.balance(pools, pay, careful)
+        stack = np.stack([self.merge(a, b) for a in self.sample(pools[0], mix[0]) for b in self.sample(pools[1], mix[1])])
+        wins, length, out = E.simulate(final, self.seed, self.S, self.W, stack, self.G)
+        plans = [sorted(((float(w), p) for w, p in zip(mix[k], pools[k]) if w >= 0.05), key=lambda x: -x[0]) for k in (0, 1)]
+        return dict(wins=wins, length=length, rounds=float((length * np.arange(len(length))).sum()) / final, out=out, n=final,
+                    main=[p[0][1] for p in plans], plans=plans, gain=gain, stack=stack)
+
+    @staticmethod
+    def sample(pool, mix, slots=10):
+        """Plans repeated in proportion to how often they are used."""
+        share = np.asarray(mix) * slots; n = np.floor(share).astype(int)
+        for i in np.argsort(n - share)[:slots - n.sum()]: n[i] += 1
+        return [p for p, c in zip(pool, n) for _ in range(c)]
+
+    def balance(self, pools, pay, n):
+        """How often each side should use each of its plans so that the other cannot exploit it."""
+        A = np.zeros((len(pools[0]), len(pools[1]))); B = A.copy()
+        for i, p in enumerate(pools[0]):
+            for j, q in enumerate(pools[1]):
+                if (i, j) not in pay: pay[i, j] = (self.score(0, p, [q], n, 17), self.score(1, q, [p], n, 17))
+                A[i, j], B[i, j] = pay[i, j]
+        a = np.zeros(len(A)); b = np.zeros(A.shape[1]); a[0] = b[0] = 1
+        for t in range(6000):                     # each side keeps answering the other's record so far
+            if t == 1000: a *= 0.001; b *= 0.001   # forget the opening moves
+            i = int(np.argmax(A @ b)); j = int(np.argmax(a @ B)); a[i] += 1; b[j] += 1
+        return a / a.sum(), b / b.sum()
+
+
+POSTURE = ("offense", "defense", "balanced")
+ENGINEER = ("nothing", "boost", "hard burn", "flywheel", "shields", "weapons")
+SIT = ("Even", "Enemy disrupted", "Disrupted")
+
+
+def orders(row):
+    t = f"range {row[E.P_RANGE]}, {POSTURE[row[E.P_POST]]}"
+    if row[E.P_RESERVE]: t += f", keep {row[E.P_RESERVE]} SP"
+    if row[E.P_GUN]: t += ", aim"
+    t += f", {ENGINEER[row[E.P_ENG]]}"
+    if row[E.P_MIN] > -10: t += f", slow weapons at {row[E.P_MIN]:+d} or better"
+    if row[E.P_RUN] < E.NEVER: t += f", run once {row[E.P_RUN]}% of DP is lost"
+    if row[E.P_PD]: t += ", ignore missiles" if row[E.P_PD] > 10**6 else ", shoot down big missiles only"
+    if row[E.P_FIX] > 1: t += ", never stop to repair" if row[E.P_FIX] == E.NEVER else f", repair at {row[E.P_FIX]}+ disruption"
+    return t
+
+
+def describe(S, plan, group, sits):
+    """The plan in words; one line when it never changes."""
+    rows = [(s, orders(plan[group, s])) for s in sits]
+    if len({t for _, t in rows}) == 1: return rows[0][1]
+    name = lambda s: SIT[s % 3] + (" + recharging" if s // 3 % 2 else "") + (" + enemy recharging" if s >= 6 else "")
+    return "; ".join(f"{name(s)}: {t}" for s, t in rows)
+
+
+def advice(S, plans, group, sits):
+    """All the plans a captain mixes, with how often to use each."""
+    seen = {}
+    for w, p in plans:
+        t = describe(S, p, group, sits); seen[t] = seen.get(t, 0) + w
+    if len(seen) == 1: return next(iter(seen))
+    total = sum(seen.values())
+    return " OR ".join(f"[{w / total:.0%}] {t}" for t, w in sorted(seen.items(), key=lambda x: -x[1]))

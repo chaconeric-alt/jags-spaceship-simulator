@@ -1,0 +1,39 @@
+name: Test and build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests
+  windows:
+    runs-on: windows-latest
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: python package.py
+      - name: Run the tests with the Python inside the package
+        run: |
+          pip install --target testtools pytest
+          $env:PYTHONPATH = "testtools"
+          & "dist\JAGS Combat Viewer\python\python.exe" -m pytest tests
+      - uses: actions/upload-artifact@v4
+        with: {name: JAGS-Combat-Viewer-Windows, path: dist/JAGS-Combat-Viewer-Windows.zip}
+      - name: Publish the download
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create $env:GITHUB_REF_NAME dist/JAGS-Combat-Viewer-Windows.zip --title "JAGS Combat Viewer $env:GITHUB_REF_NAME" --notes "Windows, download JAGS-Combat-Viewer-Windows.zip, extract it, and double-click Start (Windows). Nothing else to install. Mac or Linux, see the README."
