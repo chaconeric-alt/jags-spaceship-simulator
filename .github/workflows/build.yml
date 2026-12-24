@@ -36,4 +36,9 @@ jobs:
       - name: Publish the download
         if: startsWith(github.ref, 'refs/tags/v')
         env: {GH_TOKEN: "${{ github.token }}"}
-        run: gh release create $env:GITHUB_REF_NAME dist/JAGS-Combat-Viewer-Windows.zip --title "JAGS Combat Viewer $env:GITHUB_REF_NAME" --notes "Windows, download JAGS-Combat-Viewer-Windows.zip, extract it, and double-click Start (Windows). Nothing else to install. Mac or Linux, see the README."
+        run: |
+          # The release already exists when it was made on the GitHub website, so only the file is missing
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --title "JAGS Combat Viewer $env:GITHUB_REF_NAME" --notes "Windows: download JAGS-Combat-Viewer-Windows.zip, extract it, and double-click Start (Windows). Nothing else to install. Mac or Linux: see the README." }
+          gh release upload $env:GITHUB_REF_NAME dist/JAGS-Combat-Viewer-Windows.zip --clobber
+          exit $LASTEXITCODE
