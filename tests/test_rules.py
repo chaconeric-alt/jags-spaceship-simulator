@@ -138,6 +138,13 @@ def test_ships_that_both_want_out_part():
     assert w[3] == 500 and w[E.BY_AGREEMENT] == 500 and length[2] == 500      # they break off in round 1 and part in round 2
 
 
+def test_expendables_are_counted():
+    S = with_(DUEL, nitro=2, missiles=1, rockets=1); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; p = plan(AIM_STOCK, AIM_STOCK)
+    out = E.simulate(60, 0, S, W, p[None], E.DEFAULT_SETTINGS)[2].sum(0)
+    fired = [e["damage"] for _, _, e in events(S, W, p, "launch")]
+    assert out[E.O_NITRO] == len(events(S, W, p, "nitro")) > 0 and out[E.O_LAUNCH] == len(fired) and out[E.O_ROCKET] == fired.count(500) > 0
+
+
 def test_fuel_burns():
     S = with_(DUEL, dp=10**8)                          # nobody can be hurt, so it goes to the round limit
     G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 25

@@ -20,7 +20,7 @@ BATTLES = ["Battle ID", "Run at", "Battle name", "Side A", "Side B", "Side A pri
            "Draw %", "Median rounds", "Middle 80% of fights", "Reached boarding range %", "How fights ended"]
 SHIPS = ["Battle ID", "Side", "Ship", "How many", "Setup", "Crew", "Range held", "Posture", "Engineer", "Survived %",
          "Shots fired", "Hit %", "Damage dealt", "Damage taken", "Average range", "First disrupted",
-         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns"]
+         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns", "Rockets fired", "Flares used", "Nitro used"]
 
 
 def save(name, head, rows):
@@ -36,6 +36,16 @@ def save(name, head, rows):
 def lasted(r, share):
     """The round by which this share of the fights had ended."""
     return int(np.searchsorted(np.cumsum(r["length"]), share * r["n"]))
+
+
+def used_up(S, r):
+    """What each side spends in a fight: nitro, missiles, rockets, flares, and the share of its DP lost."""
+    row = []
+    for k in (0, 1):
+        o = r["out"][S[:, E.SIDE] == k].sum(0) / r["n"]
+        row += [round(float(x), 2) for x in (o[E.O_NITRO], o[E.O_LAUNCH] - o[E.O_ROCKET], o[E.O_ROCKET], o[E.O_FLARE])]
+        row.append(round(float(o[E.O_TAKEN] / S[S[:, E.SIDE] == k, E.DP].sum()), 3))
+    return row
 
 
 def ended(r):
@@ -91,7 +101,8 @@ def battle(book, args, roster=None, name=None, notes=""):
                           round(o[E.O_SURV] / n / c, 4), round(o[E.O_SHOT] / n / c, 2), round(o[E.O_HIT] / max(1, o[E.O_SHOT]), 4),
                           round(o[E.O_DEALT] / n / c), round(o[E.O_TAKEN] / n / c), round(o[E.O_RSUM] / max(1, o[E.O_RN]), 1),
                           round(o[E.O_DR] / o[E.O_DN], 1) if o[E.O_DN] else "",
-                          round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3), round(o[E.O_FUEL] / n / c, 2)])
+                          round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3), round(o[E.O_FUEL] / n / c, 2),
+                          round(o[E.O_ROCKET] / n / c, 2), round(o[E.O_FLARE] / n / c, 2), round(o[E.O_NITRO] / n / c, 2)])
     print(f"\n{side('A')}  v  {side('B')}   ({n:,} fights, seed {seed})")
     print(f"  Side A wins {a / n:.1%}, side B wins {b / n:.1%}, draw {(none + ran) / n:.1%}; give or take {moe:.1%}")
     print(f"  Half the fights end by round {lasted(r, .5)}, and the middle 80% last {lasted(r, .1)} to {lasted(r, .9)} rounds")
@@ -222,7 +233,8 @@ def duel(book, a, b):
 
 CHECK = ["Test", "Side A", "Side B", "Side A win %", "Side B win %", "Draw %", "Average rounds", "Median rounds", "Middle 80% of fights",
          "Reached boarding range %", "Missiles fired by A", "Missile hit %", "A broke off %", "A broke off and got away %", "A escaped %", "Side A tactics", "Side B tactics", "Unsettled (points)",
-         "How fights ended", "Fuel burns, side A", "Fuel burns, side B"]
+         "How fights ended", "Fuel burns, side A", "Fuel burns, side B",
+         *(f"{what}, side {k}" for k in "AB" for what in ("Nitro used", "Missiles used", "Rockets used", "Flares used", "DP lost %"))]
 
 
 def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **settings):
@@ -239,7 +251,7 @@ def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **
            round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n, 3),
            round(o[E.O_ESC] / o[E.O_RAN], 3) if o[E.O_RAN] else "", round(o[E.O_ESC] / n, 3),
            T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1),
-           ended(r)] + [round(r["out"][m.S[:, E.SIDE] == k, E.O_FUEL].sum() / n, 2) for k in (0, 1)]
+           ended(r)] + [round(r["out"][m.S[:, E.SIDE] == k, E.O_FUEL].sum() / n, 2) for k in (0, 1)] + used_up(m.S, r)
     print(f"  {test:18} {na + ' v ' + nb:66} A {row[3]:6.1%}  B {row[4]:6.1%}  draw {row[5]:6.1%}  rounds {row[6]:5.1f} (half by {row[7]})", flush=True)
     save(file, CHECK, [row])
     if file == "rivals.csv":

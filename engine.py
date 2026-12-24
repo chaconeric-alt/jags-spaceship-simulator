@@ -69,8 +69,8 @@ PENT = np.array([0, .1, .25, .25, 1/3, 1/3, .5, .7, .7, .8, .8, .9, 1, 1, 1.1, 1
 
 # per-ship totals returned by simulate()
 OUT = ("survived", "escaped", "shots", "hits", "dealt", "taken", "range_sum", "range_n",
-       "disrupt_round", "disrupt_n", "launched", "missile_hits", "boarding_range", "ran", "fuel", "flares")
-O_SURV, O_ESC, O_SHOT, O_HIT, O_DEALT, O_TAKEN, O_RSUM, O_RN, O_DR, O_DN, O_LAUNCH, O_MHIT, O_NEAR, O_RAN, O_FUEL, O_FLARE = range(len(OUT))
+       "disrupt_round", "disrupt_n", "launched", "missile_hits", "boarding_range", "ran", "fuel", "flares", "nitro", "rockets")
+O_SURV, O_ESC, O_SHOT, O_HIT, O_DEALT, O_TAKEN, O_RSUM, O_RN, O_DR, O_DN, O_LAUNCH, O_MHIT, O_NEAR, O_RAN, O_FUEL, O_FLARE, O_NITRO, O_ROCKET = range(len(OUT))
 
 # how fights ended, as counted by simulate(). The first four add up to every fight, and the rest say more about them.
 ENDS = ("no result", "side 0 wins", "side 1 wins", "broke off", "won by escaping", "won by boarding",
@@ -438,7 +438,7 @@ def fight(seed, S, W, plans, G, out, log):
             if nitro[i] > 0:
                 gap = abs(abs(pos[i] - pos[target[i]]) - (30 if run[i] else p[P_RANGE]))
                 if gap >= pilot_sp[i] + move_sp[i] + 2:
-                    nitro[i] -= 1; move_sp[i] += 4
+                    nitro[i] -= 1; move_sp[i] += 4; out[i, O_NITRO] += 1
                     if rec:
                         L = note(log, ln, rnd, EV_NITRO); L[2] = i; L[3] = nitro[i]
             if burn[i] > 0: burn[i] -= 1
@@ -647,7 +647,7 @@ def fight(seed, S, W, plans, G, out, log):
                         dodges[i] -= 1; fired[i] = 1
                     big = ammo_m[i] > 0 and (when != ROCKETS_FIRST or ammo_r[i] <= 0)
                     if big: ammo_m[i] -= 1
-                    else: ammo_r[i] -= 1
+                    else: ammo_r[i] -= 1; out[i, O_ROCKET] += 1
                     slot = -1
                     for k in range(ms.shape[0]):
                         if ms[k, 0] < 0:
