@@ -20,7 +20,7 @@ main{flex:1;min-height:0}.screen{height:100%;overflow:auto}
 aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto;grid-row:1/3}
 #find{width:100%;margin:8px 0}
 .ship{border-top:1px solid var(--line);padding:8px 0}.ship summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px 8px}.ship summary::-webkit-details-marker{display:none}
-.ship summary b{font-weight:600}.ship small,.muted{color:var(--soft);font-size:13px}.ship .add{grid-row:1/3;grid-column:2;display:flex;gap:4px;align-items:center}
+.warn{color:var(--b);font-size:13px}.ship summary b{font-weight:600}.ship small,.muted{color:var(--soft);font-size:13px}.ship .add{grid-row:1/3;grid-column:2;display:flex;gap:4px;align-items:center}
 .add button{padding:3px 9px;font-size:13px}.add .a{border-color:var(--a)}.add .b{border-color:var(--b)}
 .table{overflow:auto;padding:16px}
 .modes{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.modes label{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 12px;display:flex;gap:9px;cursor:pointer;flex:1 1 260px}

@@ -9,6 +9,10 @@ ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weap
 GOALS = {"cripple": E.CRIPPLE, "escape": E.ESCAPE, "board": E.BOARD, "cripple or run": E.CRIPPLE_OR_RUN}
 
 
+HARD_POINT = (6000, 1500)                       # a first extra hardpoint in battery 0 or 1; each more costs double the last
+HARDPOINTS = {"Knife Laser": 0, "Spinal Rail Cannon": 2}       # every other weapon takes one
+
+
 def table(ws, header_row):
     heads = {}
     names = []
@@ -34,6 +38,7 @@ class Book:
         wb = openpyxl.load_workbook(path, data_only=True)
         self.weapons = {r["Weapon"]: r for r in table(wb["Weapons"], 1) if r.get("Weapon")}
         self.ships = {r["Ship"]: r for r in table(wb["Ships"], 2) if r.get("Ship")}
+        self.hulls = {r["Hull"]: r for r in table(wb["Hulls"], 1) if r.get("Hull")}
         self.crews = {r["Crew"]: r for r in table(wb["Crews"], 1) if r.get("Crew")}
         gear = table(wb["Equipment"], 1)
         self.armors = {r["Armor"]: (num(r["Price"]), num(r["DR"]), num(r["PEN Def"])) for r in gear if r.get("Armor")}
@@ -61,6 +66,9 @@ class Book:
             G[E.G_MRANGE] = num(m["Max range (km)"]) // 1000; G[E.G_MSPEED] = num(m["Speed (ticks/round)"], 1)
             G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m["Damage modifier on impact"])
             G[E.G_MFUEL] = num(m["Rounds of fuel"], 10)
+            G[E.G_MBLAST] = num(m.get("Proximity damage"), G[E.G_MDMG] // 10); G[E.G_MTARGET] = num(m.get("Targeting score"), 4)
+        r = self.weapons.get("Rocket")
+        if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         return G
 
     def ship(self, name, crew, side, group, goal, index, change=None, crew_change=None):
@@ -74,7 +82,8 @@ class Book:
                num(c["Pilot bonus"]), num(c["Pilot level"]), num(c["Pilot REA"]), num(c["Engineer bonus"]), num(c["Engineer level"]),
                num(c["Sensor Ops bonus"]), num(c["Sensor Ops level"]), num(s["Missiles carried"]), num(s["Rockets carried"]),
                yes("Shield Recharge"), yes("Sensor Suite"), yes("Flywheel"), yes("Capacitor"), num(s["Nitro charges"]),
-               num(s["ECM level"]), goal]
+               num(s["ECM level"]), goal, num(c.get("Assistant bonus")), num(c.get("Assistant level")),
+               num(c.get("Captain bonus")), num(c.get("Captain level")), int(c.get("One-person") == "Yes"), num(s.get("Flares carried"))]
         guns = []
         for k in range(1, 5):
             w = s.get(f"Weapon {k}")
@@ -84,6 +93,7 @@ class Book:
         for k, g in enumerate(guns):           # gunner 1 takes the first gun, and so on
             who = f"Gunner {k + 1}" if c.get(f"Gunner {k + 1} bonus") is not None else "Gunner"
             g += [num(c.get(f"{who} {what}"), num(c[f"Gunner {what}"])) for what in ("initiative", "REA", "bonus", "level")]
+            g.append(num(self.weapons[self.gun_names(name, s)[k]].get("Shots per battle")))
         return row, guns
 
     def gun(self, name, index, battery):
@@ -95,9 +105,29 @@ class Book:
                 num(w["To-hit bonus"]), num(w.get("Rounds to recharge")), battery, 0,
                 int(bool(re.search(r"laser|ion|plasma|rail cannon \(cap", name.lower())))]
 
-    def gun_names(self, ship):
+    def problems(self, name):
+        """What the rules would not allow about how a ship is fitted out."""
+        s = self.ships[name]; hull = self.hulls.get(s["Hull"], {}); found = []
+        slots = [(s.get(f"Weapon {k}"), "" if k == 1 else f"#{k}") for k in range(1, 5)]
+        guns = [(w, num(s.get("Qty" + x), 1), num(s.get("Battery" + x))) for w, x in slots if w in self.weapons]
+        extra = num(s.get("Extra hardpoints (battery 0)")) + num(s.get("Extra hardpoints (battery 1)"))
+        have = num(hull.get("Hardpoints")) + extra
+        need = sum(q * num(self.weapons[w].get("Hardpoints"), HARDPOINTS.get(w, 1)) for w, q, _ in guns)
+        if hull and need > have: found.append(f"its weapons need {need} hardpoints and it has {have}")
+        for w, q, b in guns:
+            if w == "Lureax Laser Lance" and any(b == c and v != w for v, _, c in guns) and not self.lance_paid(s):
+                found.append("the Laser Lance must have a battery of its own, unless its full $20,000 price is paid")
+            if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
+        if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
+        return found
+
+    @staticmethod
+    def lance_paid(s):
+        return num(s.get("Other cost")) >= 10300          # the rest of the $20,000 for a Lance in battery 0
+
+    def gun_names(self, ship, s=None):
         """The name of each gun on a ship, in the order `ship` lists them."""
-        s = self.ships[ship]; slots = [(s.get(f"Weapon {k}"), "" if k == 1 else f"#{k}") for k in range(1, 5)]
+        s = s or self.ships[ship]; slots = [(s.get(f"Weapon {k}"), "" if k == 1 else f"#{k}") for k in range(1, 5)]
         return [w for w, x in slots if w for _ in range(num(s.get("Qty" + x), 1))]
 
     def battle(self, roster=None):

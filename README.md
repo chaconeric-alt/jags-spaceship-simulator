@@ -14,7 +14,7 @@ The viewer opens in your web browser but runs only on your computer. Keep the sm
 
 ## Use it
 
-1. **Set up.** Click a ship to see its statistics. Add ships to side A and side B with the + buttons, and set how many of each. Open "Crew and orders" for skill levels, single gunners, the engineer, and what the crew generally does.
+1. **Set up.** Click a ship to see its statistics. Its "Rules check" line warns when the weapons need more hardpoints than the hull has. Add ships to side A and side B with the + buttons, and set how many of each. Open "Crew and orders" for skill levels, single gunners, the engineer and an assistant, a captain, a pilot flying alone, and what the crew generally does.
 2. **Choose the kind of run.** "One battle" puts everyone in the same fight, so one ship can face several. "One against a spread" fights each opponent in turn.
 3. **Set the starting distance and the number of fights**, then run. One fight opens straight away. Several thousand give you win rates, fight lengths and tactics, and you can still watch any one of them.
 4. **Watch.** Step through by step, phase or round (arrow keys work too), or let it play. The combat log shows every roll and modifier. Click a line to go to that moment, tick "Whole fight" to read it all, or save it as text.
@@ -39,7 +39,7 @@ The same engine runs from a terminal, for price tables and test batteries:
 | `python simulate.py rivals "Ships and Battle Setup.xlsx"` | Fights and flees every standard opponent |
 | `python simulate.py checks "Ships and Battle Setup.xlsx"` | Mirror matches, crew skill, sensors, missiles, escape and more |
 
-Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. The price and check tables take 10 to 20 minutes. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
+Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. Add `--crew` to choose the crew for prices. The price and check tables take 20 to 40 minutes. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
 
 **Goals:** "cripple" wins by disabling every enemy. "Cripple or run" may break off, and getting away is a draw. "Escape" wins by staying 10 ticks clear for 3 rounds. "Board" wins by crippling, or by capturing the enemy at 0 km.
 

@@ -3,7 +3,9 @@
 A plan gives a captain's orders for each situation: range to hold, posture, success points
 to keep back from movement, gunnery, engineer action, the worst shot a slow weapon takes, and
 (for a ship allowed to run) how much damage makes it break off, and which
-missiles to shoot down, and how much disruption makes the engineer stop to repair.
+missiles to shoot down, how much disruption makes the engineer stop to repair, whose roll the
+captain helps, when to launch missiles, which missiles are worth a flare, and whether a pilot
+flying alone saves REA to dodge.
 A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
 situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
 and the captain re-reads the situation every round.
@@ -35,15 +37,20 @@ def options(S, W, group):
             E.P_RESERVE: [0, 2, 4, 6],
             E.P_GUN: [E.VOLLEY, E.AIM] if rof2 else [E.VOLLEY],
             E.P_ENG: eng,
-            E.P_MIN: [-10, -5, -2, 1, 4] if len(mine) and mine[:, E.W_COOL].any() else [-10],
+            E.P_MIN: [-10, -5, -2, 1, 4] if len(mine) and (mine[:, E.W_COOL] + mine[:, E.W_AMMO]).any() else [-10],
             E.P_RUN: [E.NEVER, 200, 150, 100, 67, 33, 1] if s[E.GOAL] == E.CRIPPLE_OR_RUN else [E.NEVER],
             E.P_PD: [0, 1000, 10**9] if len(foe) and foe[:, E.W_LAUNCH].any() else [0],
-            E.P_FIX: [1, 5, 9, E.NEVER]}
+            E.P_FIX: [1, 5, 9, E.NEVER],
+            E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[E.SUITE] or s[E.ECM] else []) if s[E.CAPT_LV] else [E.TO_PILOT],
+            E.P_LAUNCH: ([E.LAUNCH, E.HOLD, E.CLOSE] + ([E.ROCKETS_FIRST] if s[E.MISSILES] and s[E.ROCKETS] else [])
+                         if s[E.MISSILES] + s[E.ROCKETS] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
+            E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
+            E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST]}
 
 
 def situations(S, W):
     """Which situations can come up, for each side."""
-    slow = [bool((W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] == k)), E.W_COOL] > 0).any()) for k in (0, 1)]
+    slow = [bool((W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] == k))][:, [E.W_COOL, E.W_AMMO]] > 0).any()) for k in (0, 1)]
     res = []
     for k in (0, 1):
         res.append([c + 3 * a + 6 * b for b in range(1 + slow[1 - k]) for a in range(1 + slow[k]) for c in range(3)])
@@ -145,7 +152,8 @@ class Match:
                             if (c != best).any(): cands.append(c)
                     changed |= attempt(cands)
                     changed |= attempt(shuffled(g, b, 40, 3))
-                    for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX):
+                    for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX,
+                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO):
                         cands = []
                         for v in o[x]:
                             c = best.copy(); c[g, b, x] = v
@@ -207,10 +215,11 @@ class Match:
 
 POSTURE = ("offense", "defense", "balanced")
 ENGINEER = ("nothing", "boost", "hard burn", "flywheel", "shields", "weapons")
+CAPTAIN = ("pilot", "engineer", "first shot", "sensors")
 SIT = ("Even", "Enemy disrupted", "Disrupted")
 
 
-def orders(row):
+def orders(row, captain=False):
     t = f"range {row[E.P_RANGE]}, {POSTURE[row[E.P_POST]]}"
     if row[E.P_RESERVE]: t += f", keep {row[E.P_RESERVE]} SP"
     if row[E.P_GUN]: t += ", aim"
@@ -219,12 +228,16 @@ def orders(row):
     if row[E.P_RUN] < E.NEVER: t += f", run once {row[E.P_RUN]}% of DP is lost"
     if row[E.P_PD]: t += ", ignore missiles" if row[E.P_PD] > 10**6 else ", shoot down big missiles only"
     if row[E.P_FIX] > 1: t += ", never stop to repair" if row[E.P_FIX] == E.NEVER else f", repair at {row[E.P_FIX]}+ disruption"
+    if captain: t += f", captain helps the {CAPTAIN[row[E.P_CAPT]]}"
+    if row[E.P_LAUNCH]: t += ("", ", hold missiles", ", launch missiles within 1 tick", ", launch rockets first")[row[E.P_LAUNCH]]
+    if row[E.P_FLARE]: t += ", save flares" if row[E.P_FLARE] > 10**6 else ", flares at big missiles only"
+    if row[E.P_SOLO]: t += ", save REA to dodge"
     return t
 
 
 def describe(S, plan, group, sits):
     """The plan in words; one line when it never changes."""
-    rows = [(s, orders(plan[group, s])) for s in sits]
+    rows = [(s, orders(plan[group, s], S[S[:, E.GROUP] == group][0, E.CAPT_LV] > 0)) for s in sits]
     if len({t for _, t in rows}) == 1: return rows[0][1]
     name = lambda s: SIT[s % 3] + (" + recharging" if s // 3 % 2 else "") + (" + enemy recharging" if s >= 6 else "")
     return "; ".join(f"{name(s)}: {t}" for s, t in rows)

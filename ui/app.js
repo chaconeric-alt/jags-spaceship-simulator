@@ -31,15 +31,16 @@ const gunText = g => `${g.qty}x ${g.name}`;
 const shipOf = n => data.ships.find(s => s.name === n);
 function newEntry(name, count = 1) {
   const c = copy(data.crews[0]); c.pilot.bonus = c.engineer.bonus = 2; c.pilot.level = c.engineer.level = 2;
-  return { ship: name, count, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
+  return { ship: name, count, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null, captain: c.captain, assistant: c.assistant, alone: c.alone }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
 }
 function statBlock(s) {
   const one = (l, v) => h("div", null, h("small", null, l), h("b", null, v));
   return [h("div.stats", null, one("Hull", s.hull), one("Price", "$" + fmt(s.price)), one("DP", fmt(s.dp)), one("Buffer Points", fmt(s.bp)), one("Power field", fmt(s.field)), one("Armor DR", s.dr), one("PEN Defense", s.pen),
     one("Move limit", s.move), one("Offense limit", s.off), one("Defense limit", s.dfn), s.missiles ? one("Missiles", s.missiles) : null, s.rockets ? one("Rockets", s.rockets) : null),
     h("div.wide", null, h("table", null, h("tr", null, ["Weapon", "Damage", "Shots", "Km per −1", "To hit"].map((t, i) => h(i ? "th.n" : "th", null, t))),
-      s.guns.map(g => h("tr", null, h("td", null, gunText(g) + (g.battery ? `, battery ${g.battery}` : "") + (g.recharge ? `, ${g.recharge} to recharge` : "")), h("td.n", null, g.launcher ? "by missile" : `${fmt(g.damage)} ${g.type}`), h("td.n", null, g.rof), h("td.n", null, g.launcher ? "–" : fmt(g.km)), h("td.n", null, g.launcher ? "–" : signed(g.bonus)))))),
-    s.gear.length ? h("p.muted", null, "Equipment: " + s.gear.join(", ")) : null, s.notes ? h("p.muted", null, s.notes) : null];
+      s.guns.map(g => h("tr", null, h("td", null, gunText(g) + (g.battery ? `, battery ${g.battery}` : "") + (g.recharge ? `, ${g.recharge} to recharge` : "") + (g.shots ? `, ${g.shots} shot${g.shots === 1 ? "" : "s"} a battle` : "")), h("td.n", null, g.launcher ? "by missile" : `${fmt(g.damage)} ${g.type}`), h("td.n", null, g.rof), h("td.n", null, g.launcher ? "–" : fmt(g.km)), h("td.n", null, g.launcher ? "–" : signed(g.bonus)))))),
+    s.gear.length ? h("p.muted", null, "Equipment: " + s.gear.join(", ")) : null, s.notes ? h("p.muted", null, s.notes) : null,
+    s.problems.length ? h("p.warn", null, "Rules check: " + s.problems.join("; ") + ".") : null];
 }
 function drawShips() {
   const q = $("#find").value.toLowerCase();
@@ -53,7 +54,7 @@ const choose = (value, options, set, label) => { const e = h("select", { onchang
 const number = (o, k, min, max, label, after) => { const e = h("input", { type: "number", min, max, value: o[k], required: true, "aria-label": label, onchange: () => { if (e.value !== "" && e.checkValidity()) { o[k] = +e.value; after && after(); } else e.value = o[k]; } }); return e; };
 function crewText(x) {
   const c = x.crew, l = n => LEVELS[n - 1][1], g = c.gunners ? "gunners set one by one" : `gunners ${signed(c.gunner.bonus)} ${l(c.gunner.level)}`;
-  return `Pilot ${signed(c.pilot.bonus)} ${l(c.pilot.level)}, ${g}, ${c.engineer.level ? `engineer ${signed(c.engineer.bonus)} ${l(c.engineer.level)}` : "no engineer"}`;
+  return `Pilot ${signed(c.pilot.bonus)} ${l(c.pilot.level)}, ${g}, ${c.engineer.level ? `engineer ${signed(c.engineer.bonus)} ${l(c.engineer.level)}` : "no engineer"}${c.assistant.level && c.engineer.level ? " and assistant" : ""}${c.captain.level ? `, captain ${signed(c.captain.bonus)} ${l(c.captain.level)}` : ""}${c.alone ? ", one person" : ""}`;
 }
 function crewForm(x, redraw) {
   const c = x.crew, s = shipOf(x.ship), guns = s.guns.flatMap(g => Array(g.qty).fill(g.name));
@@ -62,9 +63,10 @@ function crewForm(x, redraw) {
     o.level ? number(o, "bonus", -5, 20, label + " skill", redraw) : h("span"), o.level && !none && label !== "Sensors" ? number(o, "rea", 0, 40, label + " REA", redraw) : h("span")];
   const preset = data.crews.map((k, i) => [i, k.name]);
   return [h("div.crew", null, h("span.h", null, "Crew"), h("span.h", null, "Level"), h("span.h", null, "Skill"), h("span.h", null, "REA"),
-      row("Pilot", c.pilot), c.gunners ? c.gunners.map((g, i) => row(`Gunner ${i + 1}`, g)) : row("Gunners", c.gunner), row("Engineer", c.engineer, true), row("Sensors", c.sensors)),
+      row("Pilot", c.pilot), c.gunners ? c.gunners.map((g, i) => row(`Gunner ${i + 1}`, g)) : row("Gunners", c.gunner), row("Engineer", c.engineer, true), c.engineer.level ? row("Assistant engineer", c.assistant, true) : null, row("Sensors", c.sensors), row("Captain (Tactics)", c.captain, true)),
+    h("p.muted", null, h("label", null, h("input", { type: "checkbox", checked: c.alone, onchange: e => { c.alone = e.target.checked; if (c.alone) c.engineer.level = c.assistant.level = c.captain.level = 0; redraw(); } }), " One person flies and fires, sharing the pilot's REA between shots and dodges")),
     h("p.muted", null, h("label", null, h("input", { type: "checkbox", checked: !!c.gunners, onchange: e => { c.gunners = e.target.checked ? guns.map(() => copy(c.gunner)) : null; redraw(); } }), ` Set each gunner separately (${guns.join(", ") || "no guns"})`)),
-    h("p.muted", null, "Copy a crew from the spreadsheet: ", choose("", [["", "Choose"], ...preset], v => { if (v === "") return; const k = copy(data.crews[v]); x.crew = { pilot: k.pilot, gunner: k.gunner, engineer: k.engineer, sensors: k.sensors, gunners: k.gunners.length ? guns.map((_, i) => copy(k.gunners[i] || k.gunner)) : null }; redraw(); }, "Copy a crew")),
+    h("p.muted", null, "Copy a crew from the spreadsheet: ", choose("", [["", "Choose"], ...preset], v => { if (v === "") return; const k = copy(data.crews[v]); x.crew = { pilot: k.pilot, gunner: k.gunner, engineer: k.engineer, sensors: k.sensors, captain: k.captain, assistant: k.assistant, alone: k.alone, gunners: k.gunners.length ? guns.map((_, i) => copy(k.gunners[i] || k.gunner)) : null }; redraw(); }, "Copy a crew")),
     h("div.orders", null,
       h("label", null, "Range to hold", choose(x.orders.range, [["auto", "Captain decides"], ...[0, 1, 2, 3, 4, 5, 6, 8, 10, 13].map(n => [n, n === 1 ? "1 tick" : n + " ticks"]), [30, "As far as possible"]], v => x.orders.range = v, "Range to hold")),
       h("label", null, "Spare pilot points", choose(x.orders.posture, [["auto", "Captain decides"], [0, "Offense first"], [1, "Defense first"], [2, "Split evenly"]], v => x.orders.posture = v, "Spare pilot points")),
@@ -132,7 +134,7 @@ function drawResults() {
   const lead = Math.abs(s.a - s.b) <= moe && !one ? `${nameA()} and ${foe} are about even` : s.d > s.a && s.d > s.b ? "Most fights have no winner" : s.a > s.b ? `${nameA()} ${one ? "won" : `wins ${pct(s.a)} of fights`}` : `${foe} ${one ? "won" : `wins ${pct(s.b)} of fights`}`;
   const w = (want, t, n) => h("button", { disabled: !n, onclick: guard(() => watch({ want, after: -1 })) }, t), pick = h("input", { type: "number", min: 1, max: r.n, value: 1, "aria-label": "Fight number" });
   kids.push(h("div.panel", null, h("p.verdict", null, lead), winBar(r), h("div.key", null, h("span", null, h("i.fa"), "Side A wins ", h("b", null, pct(s.a))), h("span", null, h("i.fn"), "No winner ", h("b", null, pct(s.d))), h("span", null, h("i.fb"), "Side B wins ", h("b", null, pct(s.b))), one ? null : h("span.muted", null, `${fmt(r.n)} fights, give or take ${(100 * moe).toFixed(1)} points. Seed ${run.seed}.`)),
-    h("div.kpi", null, [[r.rounds.toFixed(1), "average rounds"], [r.median, "half are over by round"], [`${r.low} to ${r.high}`, "rounds in the middle 80%"], [pct(r.near), "reached boarding range"], [pct(r.away / r.n), "won by escaping"], [pct(r.ran / r.n), "broke off and got away"]].map(([v, t]) => h("div", null, h("b", null, v), h("span", null, t))))));
+    h("div.kpi", null, [[r.rounds.toFixed(1), "average rounds"], [r.median, "half are over by round"], [`${r.low} to ${r.high}`, "rounds in the middle 80%"], [pct(r.near), "reached boarding range"], [pct(r.away / r.n), "won by escaping"], ...(r.boarded ? [[pct(r.boarded / r.n), "won by boarding"]] : []), ...(r.parted ? [[pct(r.parted / r.n), "parted by agreement"]] : []), [Math.max(...r.ships.map(s => s.fuel)).toFixed(1), "most fuel burns by a ship"], [pct(r.ran / r.n), "broke off and got away"]].map(([v, t]) => h("div", null, h("b", null, v), h("span", null, t))))));
   kids.push(h("div.panel", null, h("h2", null, "Watch one of these fights"), h("div.pick", null, w("a", "One side A won", r.a), w("b", "One side B won", r.b), w("draw", "One with no winner", r.none + r.ran), h("span", null, "or fight number"), pick, h("button", { onclick: guard(() => watch({ fight: pick.value - 1 })) }, "Watch"))));
   if (!one) kids.push(h("div.panel.hist", null, h("h2", null, "How many rounds the fights lasted"), histogram(r)));
   const head = ["Ship", "Survived", "Shots", "Hit", "Damage dealt", "DP lost", "Average range", "First disrupted", "Missiles fired", "Missiles that hit", "Ran", "Escaped"];

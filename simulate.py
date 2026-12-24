@@ -17,10 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BATTLES = ["Battle ID", "Run at", "Battle name", "Side A", "Side B", "Side A price", "Side B price", "Fights",
            "Side A wins", "Side B wins", "Escapes", "No result", "Side A win %", "Side B win %", "Margin of error",
            "Average rounds", "Side A DP lost %", "Side B DP lost %", "Starting distance", "Seed", "Simulator version", "Notes",
-           "Draw %", "Median rounds", "Middle 80% of fights", "Reached boarding range %"]
+           "Draw %", "Median rounds", "Middle 80% of fights", "Reached boarding range %", "How fights ended"]
 SHIPS = ["Battle ID", "Side", "Ship", "How many", "Setup", "Crew", "Range held", "Posture", "Engineer", "Survived %",
          "Shots fired", "Hit %", "Damage dealt", "Damage taken", "Average range", "First disrupted",
-         "Missiles fired", "Missile hit %", "Broke off %"]
+         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns"]
 
 
 def save(name, head, rows):
@@ -36,6 +36,14 @@ def save(name, head, rows):
 def lasted(r, share):
     """The round by which this share of the fights had ended."""
     return int(np.searchsorted(np.cumsum(r["length"]), share * r["n"]))
+
+
+def ended(r):
+    """How the fights ended, in words."""
+    none, a, b, ran, away, boarded, parted, both = (int(x) for x in r["wins"])
+    kinds = (("crippled", a + b - away - boarded), ("escaped", away), ("boarded", boarded), ("broke off", ran - parted),
+             ("parted by agreement", parted), ("both knocked out", both), ("out of time", none - both))
+    return ", ".join(f"{name} {x / r['n']:.1%}" for name, x in kinds if x)
 
 
 def setup_text(s):
@@ -60,7 +68,7 @@ def battle(book, args, roster=None, name=None, notes=""):
     S, W, names, forced = book.battle(roster)
     m = T.Match(S, W, book.settings(), forced, seed)
     r = m.solve(adaptive=not args.fixed, final=n)
-    none, a, b, ran, esc = (int(x) for x in r["wins"])
+    none, a, b, ran, esc = (int(x) for x in r["wins"][:5])
     now = datetime.datetime.now(); bid = now.strftime("%Y%m%d-%H%M%S")
     side = lambda k: ", ".join(f"{sheets.num(q.get('How many'), 1)}x {q['Ship']}" for q in roster if q["Side"] == k)
     price = lambda k: sum(sheets.num(q.get("How many"), 1) * sheets.num(book.ships[q["Ship"]]["Total price"]) for q in roster if q["Side"] == k)
@@ -72,7 +80,7 @@ def battle(book, args, roster=None, name=None, notes=""):
     row = [bid, now.strftime("%Y-%m-%d %H:%M"), name or book.setup.get("Battle name") or "", side("A"), side("B"), price("A"), price("B"), n,
            a, b, esc + ran, none, a / n, b / n, round(moe, 4), round(r["rounds"], 1), round(lost[0], 3), round(lost[1], 3),
            int(m.G[E.G_START]), seed, E.VERSION, (notes + " " + text).strip(),
-           (none + ran) / n, lasted(r, .5), f"{lasted(r, .1)} to {lasted(r, .9)}", round(max(r["out"][:, E.O_NEAR]) / n, 3)]
+           (none + ran) / n, lasted(r, .5), f"{lasted(r, .1)} to {lasted(r, .9)}", round(max(r["out"][:, E.O_NEAR]) / n, 3), ended(r)]
     ship_rows = []
     for g, q in enumerate(roster):
         idx = [i for i in range(len(S)) if S[i, E.GROUP] == g]; k = int(S[idx[0], E.SIDE])
@@ -83,7 +91,7 @@ def battle(book, args, roster=None, name=None, notes=""):
                           round(o[E.O_SURV] / n / c, 4), round(o[E.O_SHOT] / n / c, 2), round(o[E.O_HIT] / max(1, o[E.O_SHOT]), 4),
                           round(o[E.O_DEALT] / n / c), round(o[E.O_TAKEN] / n / c), round(o[E.O_RSUM] / max(1, o[E.O_RN]), 1),
                           round(o[E.O_DR] / o[E.O_DN], 1) if o[E.O_DN] else "",
-                          round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3)])
+                          round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3), round(o[E.O_FUEL] / n / c, 2)])
     print(f"\n{side('A')}  v  {side('B')}   ({n:,} fights, seed {seed})")
     print(f"  Side A wins {a / n:.1%}, side B wins {b / n:.1%}, draw {(none + ran) / n:.1%}; give or take {moe:.1%}")
     print(f"  Half the fights end by round {lasted(r, .5)}, and the middle 80% last {lasted(r, .1)} to {lasted(r, .9)} rounds")
@@ -104,8 +112,7 @@ def watch(book, args):
     print(story.as_text(story.Story(S, W, m.G, names, guns).tell(seed, m.merge(*r["main"]))))
 
 
-# The old price scale for a Pinnace, from the Weapons tab of "Space Ships": points of win chance to dollars.
-SCALE = [(0, 0), (10, 2500), (15, 4200), (20, 5000), (30, 10000)]
+PER_POINT = 120       # the price target: $1,200 for each 10 points of win chance on a $12,000 Pinnace
 
 
 def guideline(ship_price, now, old, qty, pts):
@@ -118,10 +125,11 @@ def guideline(ship_price, now, old, qty, pts):
     return round(extra, 1), round(fits, -2), verdict
 
 
-def worth(points):
-    """Dollars for a gain in win chance. Past 30 points the scale has no figure, so this stops at $10,000."""
-    x, y = zip(*SCALE)
-    return float(np.sign(points) * np.interp(abs(points), x, y))
+def suggest(price, old, qty, pts):
+    """A price at the target rate, and whether to change the one it has. Points under 1 are search noise.
+    Past 40 points the fight is nearly always won, so the price is only a minimum."""
+    fits = round(old + pts * PER_POINT / qty, -2) if abs(pts) >= 1 else old
+    return fits, "At least this" if pts > 40 else "Keep" if abs(price - fits) <= max(300, .15 * abs(price)) else "Raise" if fits > price else "Lower"
 
 
 BATTERY_0 = {"Lureax Laser Lance": 20000}      # costs more beside other guns than in a battery of its own
@@ -132,7 +140,7 @@ def candidates(book, base):
     s = book.ships[base]; stock = s["Weapon 1"]; qty = sheets.num(s["Qty"], 1)
     old = sheets.num(book.weapons[stock]["Price"])
     for w, r in book.weapons.items():
-        if r["Kind"] != "Gun" or w == stock: continue
+        if r["Kind"] != "Gun" or w == stock or w.startswith("Spinal") or "prototype" in w: continue
         now = BATTERY_0.get(w, sheets.num(r["Price"]))
         yield f"1x {w}", now, old, 1, {"Qty": qty - 1, "Weapon 2": w, "Qty#2": 1, "Battery#2": 0}
         yield f"{qty}x {w}", now, old, qty, {"Weapon 1": w}
@@ -147,12 +155,22 @@ def candidates(book, base):
     for c, n in (("Move limit", "Move +1"), ("Off limit", "Offense +1"), ("Def limit", "Defense +1")):
         yield n, book.plus_one, 0, 1, {c: sheets.num(s[c]) + 1}
     yield "Sensor Suite", g["Sensor Suite"], 0, 1, {"Sensor Suite": "Yes"}
+    rig = g["Nitro charge"]                     # the rig costs as much as a charge
+    for k in (1, 2, 4): yield f"Nitro Rig and {k} charge{'s' if k > 1 else ''}", rig + k * rig, 0, 1, {"Nitro charges": k}
+    free = f"Weapon {next(k for k in range(2, 5) if not s.get(f'Weapon {k}'))}"; x = "#" + free[-1]
+    more = lambda w, q=1: {free: w, "Qty" + x: q, "Battery" + x: 0}
+    point = sheets.HARD_POINT[0]
+    yield f"Third {stock} on an extra hardpoint", point + old, 0, 1, more(stock)
+    if "Spinal Rail Cannon" in book.weapons:
+        p = sheets.num(book.weapons["Spinal Rail Cannon"]["Price"]) + g["Capacitor Grid"]
+        yield "Spinal Rail Cannon and grid, both guns removed", p, qty * old, 1, {"Weapon 1": "Spinal Rail Cannon", "Qty": 1, "Capacitor": "Yes"}
+        yield "Spinal Rail Cannon and grid, on 2 extra hardpoints", p + 3 * point, 0, 1, {**more("Spinal Rail Cannon"), "Capacitor": "Yes"}
     yield "Flywheel", g["Flywheel 10"], 0, 1, {"Flywheel": "Yes"}
     for lv, p in book.ecm.items():
         if lv: yield f"ECM {lv}", p, 0, 1, {"ECM level": lv}
 
 
-PRICE = ["Ship", "Component", "Price now (each)", "Win chance", "Change (points)", "Old-scale price (each)", "Extra cost %", "Guideline price (each)", "Against the guideline", "Wins %", "Losses %", "No result %",
+PRICE = ["Ship", "Crew", "Component", "Price now (each)", "Win chance", "Change (points)", "Suggested price (each)", "Advice", "Extra cost %", "Against the guideline", "Wins %", "Losses %", "No result %",
          "Its captain", "Opponent's captain", "Unsettled (points)"]
 
 
@@ -164,23 +182,21 @@ def price(book, args):
     if args.only: todo = [t for t in todo if args.only.lower() in t[0].lower()]
     print(f"Each version of {base} fights the stock version, both flown as well as the simulator can.")
     for what, now, old, qty, change in todo:
-        m = T.Match(*pair(book, base, change), book.settings(), None, seed)
+        m = T.Match(*pair(book, base, change, args.crew), book.settings(), None, seed)
         r = m.solve(final=n, start=opening(book, args, base))
-        none, a, b, ran, _ = r["wins"]
+        none, a, b, ran = r["wins"][:4]
         chance = (a + (none + ran) / 2) / n; pts = 100 * (chance - 0.5)
-        fair = old + worth(pts) / qty if abs(pts) >= 1 else old
-        cap = "over " if pts > 30 else ""
-        extra, fits, verdict = guideline(sheets.num(book.ships[base]["Total price"]), now, old, qty, pts)
-        rows.append([base, what, now, round(chance, 4), round(pts, 1), f"{cap}{round(fair, -2):.0f}", extra, fits, verdict, round(a / n, 4), round(b / n, 4), round(none / n, 4),
+        fits, advice = suggest(now, old, qty, pts)
+        extra, _, verdict = guideline(sheets.num(book.ships[base]["Total price"]), now, old, qty, pts)
+        rows.append([base, args.crew, what, now, round(chance, 4), round(pts, 1), fits, advice, extra, verdict, round(a / n, 4), round(b / n, 4), round(none / n, 4),
                      T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1)])
-        print(f"  {what:32} {chance:6.1%} ({pts:+5.1f})  now ${now:,}  guideline ${fits:,.0f}  {verdict}", flush=True)
+        print(f"  {what:32} {chance:6.1%} ({pts:+5.1f})  now ${now:,}  suggested ${fits:,.0f}  {advice}", flush=True)
         path = save("prices.csv", PRICE, rows[-1:])
     if path: print("Saved to", path)
 
 
-def pair(book, base, change):
-    a = dict(ship=base, change=change)
-    return duel(book, a, dict(ship=base))
+def pair(book, base, change, crew="Standard"):
+    return duel(book, dict(ship=base, change=change, crew=crew), dict(ship=base, crew=crew))
 
 
 OPENING = {}
@@ -189,7 +205,7 @@ OPENING = {}
 def opening(book, args, ship):
     """Good plans for the stock ship against itself, used as a head start for similar battles."""
     if ship not in OPENING:
-        r = T.Match(*pair(book, ship, {}), book.settings(), None, args.seed or 1).solve(final=1000)
+        r = T.Match(*pair(book, ship, {}, args.crew), book.settings(), None, args.seed or 1).solve(final=1000)
         OPENING[ship] = [[p for _, p in r["plans"][k]] for k in (0, 1)]
     return OPENING[ship]
 
@@ -205,7 +221,8 @@ def duel(book, a, b):
 
 
 CHECK = ["Test", "Side A", "Side B", "Side A win %", "Side B win %", "Draw %", "Average rounds", "Median rounds", "Middle 80% of fights",
-         "Reached boarding range %", "Missiles fired by A", "Missile hit %", "A broke off %", "A broke off and got away %", "A escaped %", "Side A tactics", "Side B tactics", "Unsettled (points)"]
+         "Reached boarding range %", "Missiles fired by A", "Missile hit %", "A broke off %", "A broke off and got away %", "A escaped %", "Side A tactics", "Side B tactics", "Unsettled (points)",
+         "How fights ended", "Fuel burns, side A", "Fuel burns, side B"]
 
 
 def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **settings):
@@ -216,14 +233,19 @@ def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **
     m = T.Match(*duel(book, a, b), G, orders, args.seed or 1)
     small = {a['ship'], b['ship']} & {args.ship, 'Night Raid'} and a.get('many', 1) == b.get('many', 1) == 1
     r = m.solve(final=n, start=opening(book, args, args.ship) if small else None)
-    none, wa, wb, ran, _ = r["wins"]; o = r["out"][m.S[:, E.SIDE] == 0].sum(0)
+    none, wa, wb, ran = r["wins"][:4]; o = r["out"][m.S[:, E.SIDE] == 0].sum(0)
     row = [test, na, nb, round(wa / n, 4), round(wb / n, 4), round((none + ran) / n, 4), round(r["rounds"], 1), lasted(r, .5),
            f"{lasted(r, .1)} to {lasted(r, .9)}", round(max(r["out"][:, E.O_NEAR]) / n, 3), round(o[E.O_LAUNCH] / n, 2),
            round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n, 3),
            round(o[E.O_ESC] / o[E.O_RAN], 3) if o[E.O_RAN] else "", round(o[E.O_ESC] / n, 3),
-           T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1)]
+           T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1),
+           ended(r)] + [round(r["out"][m.S[:, E.SIDE] == k, E.O_FUEL].sum() / n, 2) for k in (0, 1)]
     print(f"  {test:18} {na + ' v ' + nb:66} A {row[3]:6.1%}  B {row[4]:6.1%}  draw {row[5]:6.1%}  rounds {row[6]:5.1f} (half by {row[7]})", flush=True)
     save(file, CHECK, [row])
+    if file == "rivals.csv":
+        save("lengths.csv", ["Test", "Side A", "Side B", "Round", "Fights that ended in this round %"],
+             [[test, na, nb, k, round(x / n, 4)] for k, x in enumerate(r["length"]) if x])
+    return r
 
 
 def rivals(book, args):
@@ -235,6 +257,7 @@ def rivals(book, args):
                   dict(ship=q["Ship"], crew=q.get("Crew") or "Standard", many=many), "rivals.csv")
 
 
+EASY = {"Pilot bonus": 2, "Engineer bonus": 2}
 SKILLS = [("+2, level 1", 2, 1), ("+4, level 2", 4, 2), ("+6, level 3", 6, 3), ("+8, level 4", 8, 4)]
 
 
@@ -258,8 +281,21 @@ def checks(book, args):
         c = {"Sensor Ops bonus": b, "Sensor Ops level": l}
         for what, ch in (("Sensor Suite", {"Sensor Suite": "Yes"}), ("ECM 1", {"ECM level": 1}), ("ECM 3", {"ECM level": 3})):
             go("Electronic warfare", f"{what}, operator {n}", dict(ship=p, change=ch, crew_change=c), p, stock)
+    tube = lambda gun, **k: {("Weapon 2" if gun else "Weapon 1"): "Missile Tube", **({"Qty#2": 1, "Battery#2": 0} if gun else {}), **k}
     for n, k in ((1, "Missiles carried"), (2, "Missiles carried"), (4, "Missiles carried"), (4, "Rockets carried"), (10, "Rockets carried")):
-        go("Missiles", f"{p} + tube, {n} {k.split()[0].lower()}", dict(ship=p, change={"Weapon 2": "Missile Tube", "Qty#2": 1, "Battery#2": 0, k: n}), p, stock)
+        go("Missiles", f"{p} + tube, {n} {k.split()[0].lower()}", dict(ship=p, change=tube(1, **{k: n})), p, stock)
+    for n in (1, 2, 4):
+        go("Missiles", f"{p}, one gun swapped for a tube, {n} missiles", dict(ship=p, change=tube(1, **{"Qty": 1, "Missiles carried": n})), p, stock)
+    for f in (0, 1, 2, 4):
+        go("Flares", f"{p} + tube, 4 missiles", dict(ship=p, change=tube(1, **{"Missiles carried": 4})), f"{p}, {f} flares", dict(ship=p, change={"Flares carried": f}))
+    help_ = lambda who, b, l: {f"{who} bonus": b, f"{who} level": l}
+    for b, l in ((2, 2), (4, 2)):
+        go("Assistant engineer", f"{p}, assistant +{b} level {l}", dict(ship=p, crew_change=help_("Assistant", b, l)), p, stock)
+        go("Captain", f"{p}, captain +{b}", dict(ship=p, crew_change=help_("Captain", b, l)), p, stock)
+    for rea in (10, 15):
+        alone = {"One-person": "Yes", "Engineer level": 0, "Pilot REA": rea}
+        go("One-person fighter", f"Proxima Raider, one person with {rea} REA", dict(ship="Proxima Raider", crew_change=alone), "Proxima Raider, full crew", dict(ship="Proxima Raider"))
+        go("One-person fighter", f"2x Proxima Raider, one person each with {rea} REA", dict(ship="Proxima Raider", crew_change=alone, many=2), p, stock)
     go("Breaking off", f"{p}, may run", dict(ship=p, goal=E.CRIPPLE_OR_RUN), p, stock)
     go("Breaking off", f"{p}, may run", dict(ship=p, goal=E.CRIPPLE_OR_RUN), "Night Raid", dict(ship="Night Raid"))
     go("Breaking off", f"{p}, never runs", stock, "Night Raid", dict(ship="Night Raid"))
@@ -272,6 +308,10 @@ def checks(book, args):
     for d in (2, 5): go("Escape", f"{p}, escape, starting {d} ticks apart", run, p, stock, start=d)
     go("Escape", f"{p}, escape, chaser burns", run, p, stock, orders={1: burn})
     go("Escape", f"{p}, escape, both burn", run, p, stock, orders={0: burn, 1: burn})
+    prey = dict(ship=p, goal=E.ESCAPE, crew_change=EASY)       # a merchant that never turns to fight
+    for name, ship, change in ((p, p, {}), ("Caravel, 2x 20mm Chain", "Butterfly Bullet", {"Weapon 2": None, "Power Field": 0}), ("Butterfly Bullet", "Butterfly Bullet", {})):
+        for k in (0, 1, 2, 4):
+            go("Pirate chase", f"{p}, always runs", prey, f"{name}, {k} nitro", dict(ship=ship, change={**change, "Nitro charges": k}, crew_change=EASY), orders={0: {E.P_RANGE: 30}})
     go("Ambush", f"{p}, starting 1 tick apart", stock, "Laser Pinnace", dict(ship="Laser Pinnace"), start=1)
     go("Boarding", "Malice Maybe, board", dict(ship="Malice Maybe", goal=E.BOARD), "Bananarama", dict(ship="Bananarama"))
     rail = dict(ship=p, change={"Weapon 1": "Rail Cannon (prototype)"})
@@ -285,6 +325,7 @@ if __name__ == "__main__":
     ap.add_argument("--fights", type=int, help="fights to run, instead of the number on the sheet")
     ap.add_argument("--seed", type=int); ap.add_argument("--fixed", action="store_true", help="captains keep one plan all fight")
     ap.add_argument("--ship", default="The Last Minute", help="ship to use for price, rivals and checks")
+    ap.add_argument("--crew", default="Standard", help="crew on both ships when pricing")
     ap.add_argument("--only", help="run only the price or check with this in its name")
     a = ap.parse_args()
     {"battle": battle, "watch": watch, "price": price, "rivals": rivals, "checks": checks}[a.job](sheets.Book(a.spreadsheet), a)

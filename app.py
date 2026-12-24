@@ -52,18 +52,21 @@ class App:
                 if not w or w not in b.weapons: continue
                 q = b.weapons[w]
                 guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
-                                 km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), launcher=q["Kind"] == "Launcher"))
+                                 km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher"))
             gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor") if s.get(g) == "Yes"]
             if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
+            if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
             if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
             ships.append(dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
                               dr=num(s["Armor DR"]), pen=num(s["PEN Def"]), move=num(s["Move limit"]), off=num(s["Off limit"]), dfn=num(s["Def limit"]), missiles=num(s["Missiles carried"]),
-                              rockets=num(s["Rockets carried"]), guns=guns, gear=gear, notes=s.get("Notes") or ""))
+                              rockets=num(s["Rockets carried"]), guns=guns, gear=gear, notes=s.get("Notes") or "", problems=b.problems(name)))
         crews = []
         for name, c in b.crews.items():
             one = lambda who, d=None: dict(bonus=num(c.get(who + " bonus")), level=num(c.get(who + " level")), rea=num(c.get(who + " REA"), 12), init=num(c.get(who + " initiative"), 2))
+            extra = lambda who: one(who) if num(c.get(who + " level")) else dict(one(who), bonus=4)      # what to offer if one is added
             each = [one(f"Gunner {k}") for k in range(1, 5) if c.get(f"Gunner {k} bonus") is not None]
-            crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=one("Sensor Ops"), gunners=each))
+            crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=one("Sensor Ops"), gunners=each,
+                              captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
         return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), book=self.book_name, own=self.book_name != "Ships and Battle Setup.xlsx",
                     version=E.VERSION, ready=self.ready)
@@ -100,6 +103,10 @@ class App:
             aboard = bool((crew.get("engineer") or {}).get("level"))
             if aboard: skill("Engineer", "engineer")
             else: change["Engineer bonus"] = change["Engineer level"] = 0
+            for who, key in (("Captain", "captain"), ("Assistant", "assistant")):
+                if (crew.get(key) or {}).get("level") and (aboard or who == "Captain"): skill(who, key)
+                else: change[f"{who} bonus"] = change[f"{who} level"] = 0
+            change["One-person"] = "Yes" if crew.get("alone") else "No"
             o = q.get("orders") or {}; f = {}
             if o.get("range") not in (None, "", "auto"): f[E.P_RANGE] = whole(o["range"], 0, 30, "Range to hold")
             for key, column, top in (("posture", E.P_POST, 2), ("engineer", E.P_ENG, 5), ("gunnery", E.P_GUN, 1)):
@@ -169,16 +176,16 @@ class App:
         wins, length, out = E.simulate(n, seed, S, W, stack, G)
         self.fights[job["id"]].append((story.Story(S, W, G, names, guns), stack, seed, n))
         half = lambda share: int(np.searchsorted(np.cumsum(length), share * n))
-        none, a, b, ran, away = (int(x) for x in wins)
+        none, a, b, ran, away, boarded, parted, both = (int(x) for x in wins)
         ships = []
         for i in range(len(S)):
             o = out[i]; per = lambda x, y: float(x / y) if y else None
             ships.append(dict(name=names[i], side=int(S[i, E.SIDE]), dp=int(S[i, E.DP]), bp=int(S[i, E.BP]), field=int(S[i, E.FIELD]), start=0 if S[i, E.SIDE] == 0 else int(G[E.G_START]),
                               survived=float(o[E.O_SURV] / n), escaped=float(o[E.O_ESC] / n), shots=float(o[E.O_SHOT] / n), hit=per(o[E.O_HIT], o[E.O_SHOT]), dealt=float(o[E.O_DEALT] / n),
                               taken=float(o[E.O_TAKEN] / n), range=per(o[E.O_RSUM], o[E.O_RN]), disrupted=per(o[E.O_DR], o[E.O_DN]), launched=float(o[E.O_LAUNCH] / n),
-                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n)))
+                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n)))
         orders = [dict(ship=names[next(i for i in range(len(S)) if S[i, E.GROUP] == g)], side=k, text=T.advice(S, r["plans"][k], g, m.sits[k]).replace(", nothing, never stop to repair", ", no engineer").replace(", nothing", ", engineer only repairs")) for k in (0, 1) for g in m.side_groups[k]]
-        return dict(a=a, b=b, none=none, ran=ran, away=away, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
+        return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
                     length=[int(x) for x in length], near=float(max(s["near"] for s in ships)), ships=ships, orders=orders, unsettled=round(100 * float(max(r["gain"])), 1),
                     foe=", ".join(f"{q.get('count', 1)}x {q['ship']}" if int(q.get("count", 1)) > 1 else q["ship"] for q in foe))
 

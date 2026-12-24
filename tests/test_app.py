@@ -32,6 +32,7 @@ BATTLES = [([ship("The Last Minute")], [ship("Night Raid")]), ([ship("Easy Does 
 def test_steps_match_the_engine(a, b):
     S, W, G, names, guns, forced = A.arrays(a, b, {})
     S[0, E.SUITE] = 1; S[-1, E.ECM] = 2; S[0, E.FLYWHEEL] = 1       # bring in the electronics too
+    S[:, E.CAPT] = 4; S[:, E.CAPT_LV] = 2; S[0, E.ASST] = 4; S[0, E.ASST_LV] = 2; S[-1, E.SOLO] = 1; S[:, E.FLARES] = 2; W[0, E.W_AMMO] = 1
     plans = random_plans(S, W, G, forced); results = collections.Counter()
     for f in range(100):
         t = story.Story(S, W, G, names, guns).tell(9 + f, plans[f % len(plans)])
@@ -41,6 +42,7 @@ def test_steps_match_the_engine(a, b):
         results[t["result"]] += 1
     wins = E.simulate(100, 9, S, W, plans, G)[0]                    # the same fights, run in bulk
     assert (results[0] + results[4], results[1], results[2], results[3]) == tuple(wins[:4])
+    assert results[4] == wins[7]
 
 
 def test_no_engineer_never_repairs():
