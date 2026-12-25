@@ -22,8 +22,25 @@ def variant(base="Night Raid", name="Night Raid 2", **k): return {**D.from_ship(
 def test_the_sheet_agrees(name):
     """The sheet's own formulas gave these values for every ship on the list."""
     s = B.ships[name]; r = D.row(B, D.clean(B, D.from_ship(B, name)))
-    for c in D.FORMULAS: assert r[c] == (s[c] if isinstance(r[c], str) else pytest.approx(s[c], abs=.01)), c
+    for c in D.FORMULAS: assert r[c] == (s[c] if isinstance(r[c], str) else pytest.approx(s[c] or 0, abs=.01)), c
     assert B.problems(name) == []
+
+
+def test_weapon_classes():
+    """Each class has the whole suite, scaled by the Weapon Classes tab, and no ship can mount a weapon that is too big for it."""
+    for c, (times, points) in {"Sloop": (2, 2), "Clipper": (4, 2), "Galleon": (20, 2), "Cruiser": (60, 3), "Behemoth": (125, 2)}.items():
+        suite = {n: w for n, w in B.weapons.items() if w["Class"] == c}; assert len(suite) == 23
+        for n, w in suite.items():
+            old = B.weapons[w["Based on"]]; same = ("Type", "Shots per round", "Km per -1 to hit", "To-hit bonus", "Kind", "Effect", "Max range (km)"); assert n.startswith(c)
+            assert [w[k] for k in same] == [old[k] for k in same] and sheets.num(w["Damage"]) == times * sheets.num(old["Damage"]) and sheets.num(w["Hardpoints"]) == points * sheets.num(old["Hardpoints"])
+        assert B.missile_size(B.weapons[f"{c} Torpedo Tube"]) == 100 * times and B.gun(f"{c} Torpedo Tube", 0, 0)[1] == 100 * times
+    assert B.gun("Missile Tube", 0, 0)[1] == 100 and B.gun("Clipper Laser Lance", 0, 0)[9] == 1 and B.gun("Galleon 127mm Chain", 0, 0)[9] == 0
+    fit = lambda hull, *guns, **k: B.problems("x", D.row(B, {**D.blank(B, hull), "name": "x", "guns": [dict(weapon=g, battery=0) for g in guns], **k}))
+    assert "too big" in fit("Pinnace", "Sloop 40mm Chain")[0] and "too big" in fit("Clipper", "Galleon 127mm Chain")[0]
+    assert fit("Clipper", "Clipper 57mm Chain", "Sloop 40mm Chain") == fit("Clipper", "20mm Chain", "Clipper 57mm Chain", "20mm Chain") == []
+    assert "battery of its own" in fit("Clipper", "Clipper Laser Lance", "20mm Chain")[0] and fit("Clipper", "Clipper Laser Lance", "20mm Chain", lance=True) == []
+    d = D.clean(B, {**D.blank(B, "Clipper"), "name": "x", "guns": [dict(weapon="Clipper Laser Lance", battery=0), dict(weapon="20mm Chain", battery=0)], "lance": True}); row = D.row(B, d)
+    assert row["Other cost"] == B.lance_extra("Clipper Laser Lance") and B.lance_extra("Lureax Laser Lance") == 10300
 
 
 def test_book_prices():
@@ -32,7 +49,7 @@ def test_book_prices():
     assert [cost(move=n) for n in (1, 2, 3, 4)] == [5000, 7500, 10000, 15000]
     assert [cost(extra0=n) for n in (1, 2, 3)] == [6000, 18000, 42000] and [cost(extra1=n) for n in (1, 2)] == [1500, 4500]
     assert cost(armor="Hex-Grid") == 1000 and cost(shield="Generator 500", recharge=True) == 6000 and cost(nitro=2, rig=True) == 1500 and cost(lux=True) == 750
-    assert cost(guns=[dict(weapon=D.LANCE, battery=0)], lance=True) == 20000 and cost(guns=[dict(weapon="12mm Chain", battery=0)] * 2) == -2000
+    assert cost(guns=[dict(weapon="Lureax Laser Lance", battery=0)], lance=True) == 20000 and cost(guns=[dict(weapon="12mm Chain", battery=0)] * 2) == -2000
     assert [cost(jammer=n) for n in (1, 2, 3)] == [500, 1000, 1200] and cost(stealth=True) == 1500 and cost(canister=True, decoys=3) == 1000
     assert [cost(**{f: True}) for f in ("firewall", "slick", "shielding", "drone")] == [500, 500, 500, B.gear["Search Drone"]] and cost(guns=[dict(weapon="Tractor Beam", battery=0)], parasites=3) == 2400
     assert [cost(**{f: True}) for f in ("grappler", "penetrator", "guard")] == [200, 200, 200] and cost(marines=4) == 400

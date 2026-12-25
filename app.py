@@ -80,12 +80,13 @@ class App:
         """Everything a ship can be built from, with its price."""
         b = self.book; price = lambda v: None if v in (None, "") else num(v)
         return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
-                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"]), kind=h.get("Kind") or "Ship", part=h.get("Exposed component") or "") for n, h in b.hulls.items()],
+                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"]), kind=h.get("Kind") or "Ship", part=h.get("Exposed component") or "", size=b.size(h)) for n, h in b.hulls.items()],
                     armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
                     ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), parasite=num(b.weapons["Parasite"]["Price"]) if "Parasite" in b.weapons else None, marine=b.gear.get("Marine"), points=b.points, hard=b.hard_point,
                     weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
-                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
-                    gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
+                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), notes=w.get("Notes") or "", size=b.size(w), lance=b.lance_extra(n) if sheets.LANCE in n else 0,
+                                  ammo=[num(b.weapons.get(a, {}).get("Price")) for a in b.ammo(w)] if w["Kind"] == "Launcher" else []) for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
+                    classes=sheets.CLASSES, gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lux=D.LUX)
 
     def source(self):
         """Where the ships come from, for the top of the page."""

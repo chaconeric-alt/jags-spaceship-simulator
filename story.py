@@ -339,6 +339,15 @@ class Story:
         left = " and ".join(n for n, k in (("the security system", "security"), ("the computer", "computer")) if not e[k])
         self.add(2, "seize", i, f"{a} captures {b}" if e["state"] else f"{a}'s boarders still have to beat {left}", rs, ["Each roll is at -2 and must be made by 3. Both must succeed before the ship is theirs."], "end" if e["state"] else "")
 
+    def on_clamp(self, e):
+        i, t = e["ship"], e["target"]; a, b = self.names[i], self.names[t]; firm = ("none", "Standard", "Major", "Critical", "Catastrophic")
+        rs = [roll(f"{a}'s grapple", e["dice"], [("Equipment", e["bonus"]), ("Hard Burn", e["burn"]), ("Nitro", e["nitro"])]), roll(f"{b}'s grapple", e["target_dice"], [("Equipment", e["target_bonus"])])]
+        for q in rs: q["need"] = None
+        if e["tighten"]: head = f"{a} tightens its grapple on {b}" if e["level"] > e["before"] else f"{a} fails to tighten its grapple on {b}" + (", which may try to pull loose again" if e["margin"] < 0 else ""); good = e["level"] > e["before"]
+        else: good = e["margin"] >= 0; head = f"{a} breaks {b}'s grapple" if not e["level"] else f"{a} loosens {b}'s grapple" if good else f"{a} cannot loosen {b}'s grapple"
+        self.add(1, "clamp", i, head + (" on a second try" if e["again"] else ""), rs, [f"The difference is {e['margin']:+d}. The grapple was {firm[e['before']]}" + (f" and is now {firm[e['level']]}." if e["level"] and e["level"] != e["before"] else " and is broken." if not e["level"] else " and stays so."),
+                 "It takes the pilot 5 REA. The grapple loosens one step for a success, two for 4 or more, three for 7 or more and four for 10 or more."], "good" if good else "bad")
+
     def on_undock(self, e):
         for k in (e["ship"], e["target"]): self.ships[k]["dock"] = 0
         self.add(2 if self.steps and self.steps[-1]["r"] == self.round and self.steps[-1]["p"] == 2 else 0, "undock", e["ship"], f"{self.names[e['ship']]} and {self.names[e['target']]} come apart")

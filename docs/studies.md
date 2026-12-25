@@ -62,7 +62,17 @@ Captains have two orders for this: when to gamble (never, only at 16 or more, or
 
 Both need 0 km. A ram is a Pilot roll with Offense against the target's Defense, and both ships take Impact damage from a tenth of the rammer's DP.
 
-Boarding goes in steps, about one a round: a Pilot roll less the target's Defense rating and Defense, a grapple contest that only equipment changes, a hole in the hull from a Boarding Penetrator or a gun, a fight for the bridge, and then a security roll and a computer roll. While locked together neither ship can maneuver, but both can fire. A ship with the goal "board" does not blow up its prize.
+Boarding goes in steps, about one a round: a Pilot roll less the target's Defense rating and Defense, a grapple contest that only equipment changes, a hole in the hull from a Boarding Penetrator or a gun, a fight for the bridge, and then a security roll and a computer roll. While locked together neither ship can maneuver, but both can fire.
+
+A grappled ship can break free, by the core rules' Break Grapple. The grapple has a level from 1 to 4, set by how well the contest was won (1 to 3, 4 to 6, 7 to 9, 10 or more). At the start of each round, before anyone moves, the held ship's pilot can spend 5 REA on a new contest. Success takes off one level, or two by 4, three by 7 and four by 10. A Hard Burn that round adds 4 to the roll and nitro adds 2. Its engineer always tries the Hard Burn and it always uses nitro if it has any. A ship that breaks loose moves that same round, with whatever the burn and nitro gave it. The boarders can spend 5 REA to tighten the grapple, but if that contest fails, the held ship gets another try at once. Once the boarders hold the bridge, nobody is left to break free. If the ships part before that, the boarders are back aboard their own ship.
+
+ A ship with the goal "board" does not blow up its prize.
+
+## Weapon classes
+
+Weapons and hulls each have a class: Pinnace, Sloop, Clipper, Galleon, Cruiser or Behemoth. A ship can mount weapons of its own class or smaller. The Weapon Classes tab gives each class its damage, hardpoints and price against a Pinnace weapon, and the Weapons tab works out the larger weapons from those numbers. Range, shots a round and to-hit bonus never change. Damage was set so that a ship's standard guns take as many hits to wreck an equal ship as a Pinnace's do. Viruses, EMP cannons, tractor beams and harpoons act on the whole ship, so their Intensity follows the ship's DP. A torpedo tube fires a bigger missile, and the size comes from the class's Torpedo.
+
+Test them with `python simulate.py checks "Ships and Battle Setup.xlsx" --only "Weapon classes"`, and price a class's weapons with `python simulate.py price "Ships and Battle Setup.xlsx" --ship "Gun Clipper"`. The price target grows with the price of the ship. Armor, shields and engine upgrades cost and do the same on every hull, so they are worth much less on a big ship.
 
 ## Larger ships and stations
 

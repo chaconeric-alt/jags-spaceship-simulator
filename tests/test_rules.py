@@ -142,7 +142,7 @@ def test_ships_that_both_want_out_part():
 
 
 def test_expendables_are_counted():
-    S = with_(DUEL, nitro=2, missiles=1, rockets=1); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; p = plan(AIM_STOCK, AIM_STOCK)
+    S = with_(DUEL, nitro=2, missiles=1, rockets=1); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; W[1, E.W_DMG] = 100; p = plan(AIM_STOCK, AIM_STOCK)
     out = E.simulate(60, 0, S, W, p[None], E.DEFAULT_SETTINGS)[2].sum(0)
     fired = [e["damage"] for _, _, e in events(S, W, p, "launch")]
     assert out[E.O_NITRO] == len(events(S, W, p, "nitro")) > 0 and out[E.O_LAUNCH] == len(fired) and out[E.O_ROCKET] == fired.count(500) > 0
@@ -236,7 +236,7 @@ def test_flywheel_levels():
 
 
 def test_missile_orders_and_flares():
-    S = with_(DUEL, missiles=2, rockets=2, flares=1); W = GUNS.copy(); W[[1, 3], E.W_LAUNCH] = 1
+    S = with_(DUEL, missiles=2, rockets=2, flares=1); W = GUNS.copy(); W[[1, 3], E.W_LAUNCH] = 1; W[[1, 3], E.W_DMG] = 100
     hold = plan(AIM_STOCK, AIM_STOCK); hold[:, :, E.P_LAUNCH] = E.HOLD
     assert not events(S, W, hold, "launch")
     small = plan(AIM_STOCK, AIM_STOCK); small[:, :, E.P_LAUNCH] = E.ROCKETS_FIRST
@@ -248,7 +248,7 @@ def test_missile_orders_and_flares():
 
 
 def test_missile_that_runs_dry_blasts_its_target():
-    S = with_(DUEL, missiles=4); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1
+    S = with_(DUEL, missiles=4); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; W[1, E.W_DMG] = 100
     G = E.DEFAULT_SETTINGS.copy(); G[E.G_MOFF] = -50; G[E.G_MFUEL] = 3        # a missile that can never close the last kilometers
     p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_PD] = 10**9
     got = [e["result"] for _, _, e in events(S, W, p, "missile", G=G)]
@@ -304,7 +304,7 @@ def test_decoy_draws_half_the_shots_until_hit():
 
 
 def test_stealth_hull_needs_a_lock():
-    S = DUEL.copy(); S[0, E.STEALTH] = 1; S[:, E.MISSILES] = 2; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; far = [2] + AIM_STOCK[1:]; p = plan(far, far)
+    S = DUEL.copy(); S[0, E.STEALTH] = 1; S[:, E.MISSILES] = 2; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; W[3, E.W_DMG] = 100; far = [2] + AIM_STOCK[1:]; p = plan(far, far)
     sensed = {(f, r, e["ship"]): e["margin"] for f, r, e in events(S, W, p, "sensors")}; seen = set()
     for f, r, e in events(S, W, p, "shot"):
         hidden = e["target"] == 0 and e["km"] >= 1000 and sensed[f, r, e["ship"]] < 4
@@ -318,7 +318,7 @@ def test_stealth_hull_needs_a_lock():
 
 
 def test_ecm_can_blind_a_missile():
-    S = with_(DUEL, missiles=4); S[0, E.ECM] = 1; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; p = watching(0); p[:, :, E.P_PD] = 10**9
+    S = with_(DUEL, missiles=4); S[0, E.ECM] = 1; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; W[3, E.W_DMG] = 100; p = watching(0); p[:, :, E.P_PD] = 10**9
     tries = events(S, W, p, "softkill"); per = {}
     assert tries and all(e["ship"] == 0 and e["need"] == 4 and e["margin"] == e["dice"] + e["bonus"] - 4 - e["dis"] - 10 for _, _, e in tries)
     for f, r, e in tries: per[f, r] = per.get((f, r), 0) + 1
@@ -448,7 +448,7 @@ def test_sensor_emp_and_heavy_emp():
 
 
 def test_parasite_missile_disrupts_instead_of_damaging():
-    S = DUEL.copy(); S[0, E.PARASITES] = 2; W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; p = plan(LASTING, LASTING); p[:, :, E.P_PD] = 10**9
+    S = DUEL.copy(); S[0, E.PARASITES] = 2; W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; W[1, E.W_DMG] = 100; p = plan(LASTING, LASTING); p[:, :, E.P_PD] = 10**9
     rows = events(S, W, p, "resist"); assert rows and all(e["gun"] == -1 and e["effect"] == E.R_HEAVY and e["intensity"] == 4000 for _, _, e in rows)
     assert not [e for _, _, e in events(S, W, p, "damage") if e["gun"] < 0] and all(e["parasite"] == 1 for _, _, e in events(S, W, p, "launch"))
 
@@ -499,7 +499,7 @@ def test_leaving_an_enemys_tick_draws_fire():
 
 
 def test_missiles_lock_on_first_and_go_off_before_anyone_rolls():
-    S = with_(DUEL, missiles=4); W = GUNS.copy(); W[[1, 3], E.W_LAUNCH] = 1; p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_PD] = 10**9
+    S = with_(DUEL, missiles=4); W = GUNS.copy(); W[[1, 3], E.W_LAUNCH] = 1; W[[1, 3], E.W_DMG] = 100; p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_PD] = 10**9
     locks = events(S, W, p, "lock"); fired = {(f, r, e["gun"]) for f, r, e in events(S, W, p, "launch")}
     assert fired == {(f, r, e["gun"]) for f, r, e in locks if e["margin"] >= 0} and any(e["margin"] < 0 for _, _, e in locks)
     went = 0
@@ -689,11 +689,42 @@ def test_boarding_takes_every_step_in_order():
             elif k == "boarders":
                 assert stage == 2 and e["margin"] == e["dice"] + 6 - e["target_dice"] - 2; assert e["result"] == (1 if e["margin"] >= 3 else -1 if e["margin"] <= -3 else 0)
                 stage = 3 if e["result"] == 1 else 9 if e["result"] else 2; ends["lost"] += stage == 9
+            elif k == "undock": assert stage in (1, 2, 9, 3); stage = 9 if stage == 9 else 0
             elif k == "seize": assert stage == 3 and e["need"] == 13 and e["bonus"] == 2; ends["won"] += e["state"]
         locked = {(r, 0) for r, k, e in steps if k == "breach"}
         assert not any(k == "tick" and (r, 0) in locked for r, k, e in rows)
         if rows and any(k == "seize" and e["state"] for _, k, e in rows): assert E.fight(f, S, GUNS, p, G, np.zeros((2, len(E.OUT)), np.int64), E.new_log())[3] == E.BY_BOARDING
     assert ends["won"] > 10 and ends["lost"] > 3
+
+
+def test_bigger_tubes_fire_bigger_missiles():
+    """A tube's damage is the size of its missiles, as a percentage. Orders about big missiles go by the kind, not the size."""
+    S = with_(DUEL, missiles=1, rockets=1); W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; W[1, E.W_DMG] = 100; p = plan(AIM_STOCK, AIM_STOCK)
+    small = [e["damage"] for _, _, e in events(S, W, p, "launch")]; X = W.copy(); X[X[:, E.W_LAUNCH] > 0, E.W_DMG] = 400
+    big = events(S, X, p, "launch"); assert set(small) == {5000, 500} and {e["damage"] for _, _, e in big} == {20000, 2000}
+    hits = [e for _, _, e in events(S, X, p, "damage") if e["gun"] < 0]; assert hits and all(e["base"] in (20000, 2000, 200) for e in hits)
+
+
+def test_a_grappled_ship_can_break_free():
+    S = with_(DUEL, dp=10**8); S[0, E.PILOT] = 10; S[1, E.NITRO] = 2; S[1, E.PILOT_REA] = 20
+    for c, v in BOARDERS.items(): S[0, E.SHIP.index(c)] = v
+    G = SHORT.copy(); G[E.G_START] = 0; G[E.G_MAX] = 30; p = gambling(); p[0, :, E.P_TOUCH] = E.GRAPPLE_TIGHT; p[0, :, E.P_POST] = E.OFFENSE; seen = set()
+    step = lambda m: 1 if m <= 3 else 2 if m <= 6 else 3 if m <= 9 else 4
+    for f, rows in stories(S, GUNS, p, 80, G):
+        level = 0; nitro = 2; bridge = False
+        for r, k, e in rows:
+            if k == "dock" and e["held"]: level = step(e["grapple"] + e["grapple_bonus"] - e["target_grapple"] - e["target_bonus"]); bridge = False
+            elif k == "boarders": bridge = e["result"] == 1
+            elif k == "clamp":
+                m = e["dice"] + e["bonus"] + e["burn"] + e["nitro"] - e["target_dice"] - e["target_bonus"]
+                assert e["margin"] == m and e["before"] == level > 0 and not bridge
+                assert (e["bonus"], e["target_bonus"]) == ((4, 2) if e["tighten"] else (2, 4)); assert e["burn"] in (0, 4) and e["nitro"] in (0, 2)
+                if e["tighten"]: assert e["burn"] == e["nitro"] == 0; want = level if m < 0 else max(level, step(m)) if step(m) != level else min(4, level + 1)
+                else: want = level if m < 0 else max(0, level - step(m))
+                assert e["level"] == want; level = want; seen |= {("tighten" if e["tighten"] else "again" if e["again"] else "break", m >= 0), ("burn", e["burn"] > 0), ("nitro", e["nitro"] > 0), ("free", level == 0)}
+            elif k == "undock": level = 0
+    assert seen == {(k, v) for k in ("tighten", "again", "break", "burn", "nitro", "free") for v in (True, False)}
+    G[E.G_BREAK] = 0; assert not events(S, GUNS, p, "clamp", G=G)
 
 
 def test_a_gun_can_open_the_hull():
@@ -747,7 +778,7 @@ def test_story_agrees_with_the_engine_on_round_six():
     S = fragile(goal=E.BOARD, grapple=4, penetrator=1, marines=2, expose=E.Y_GUNS, exp_dp=600); G = E.DEFAULT_SETTINGS.copy(); G[E.G_START] = 2; seen = set()
     for f in range(80):
         t = story.Story(S, GUNS, G, ["A", "B"], ["gun"] * 4).tell(f, gambling(touch=1 + f % 2, part=f // 2 % 2)); assert t["problems"] == []; seen |= {s["k"] for s in t["steps"]}
-    assert seen >= {"failure", "ram", "dock", "breach", "boarders", "seize", "part_hit", "fix", "wounded"}
+    assert seen >= {"failure", "ram", "dock", "clamp", "breach", "boarders", "seize", "part_hit", "fix", "wounded"}
 
 
 def test_a_captain_can_copy_the_enemys_plan():

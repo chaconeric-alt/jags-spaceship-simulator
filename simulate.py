@@ -143,23 +143,20 @@ def guideline(ship_price, now, old, qty, pts):
     return round(extra, 1), round(fits, -2), verdict
 
 
-def suggest(price, old, qty, pts):
+def suggest(price, old, qty, pts, per=PER_POINT):
     """A price at the target rate, and whether to change the one it has. Points under 1 are search noise.
     Past 40 points the fight is nearly always won, so the price is only a minimum."""
-    fits = round(old + pts * PER_POINT / qty, -2) if abs(pts) >= 1 else old
-    return fits, "At least this" if pts > 40 else "Keep" if abs(price - fits) <= max(300, .15 * abs(price)) else "Raise" if fits > price else "Lower"
-
-
-BATTERY_0 = {"Lureax Laser Lance": 20000}      # costs more beside other guns than in a battery of its own
+    fits = round(old + pts * per / qty, -2) if abs(pts) >= 1 else old
+    return fits, "At least this" if pts > 40 else "Keep" if abs(price - fits) <= max(2.5 * per, .15 * abs(price)) else "Raise" if fits > price else "Lower"
 
 
 def candidates(book, base):
     """(what changes, price asked, price already in the stock ship, how many, sheet columns to change)"""
     s = book.ships[base]; stock = s["Weapon 1"]; qty = sheets.num(s["Qty"], 1)
-    old = sheets.num(book.weapons[stock]["Price"])
+    old = sheets.num(book.weapons[stock]["Price"]); size = book.size(book.weapons[stock])
     for w, r in book.weapons.items():
-        if r["Kind"] != "Gun" or r.get("Effect") or w == stock or w.startswith(("Spinal", "Station")) or "prototype" in w: continue
-        now = BATTERY_0.get(w, sheets.num(r["Price"]))
+        if r["Kind"] != "Gun" or r.get("Effect") or w == stock or w.startswith(("Spinal", "Station")) or "prototype" in w or book.size(r) != size: continue
+        now = sheets.num(r["Price"]) + (book.lance_extra(w) if sheets.LANCE in w else 0)      # costs more beside other guns than in a battery of its own
         yield f"1x {w}", now, old, 1, {"Qty": qty - 1, "Weapon 2": w, "Qty#2": 1, "Battery#2": 0}
         yield f"{qty}x {w}", now, old, qty, {"Weapon 1": w}
     for n, (p, dr, pen) in book.armors.items():
@@ -179,7 +176,7 @@ def candidates(book, base):
     more = lambda w, q=1: {free: w, "Qty" + x: q, "Battery" + x: 0}
     point = sheets.HARD_POINT[0]
     yield f"Third {stock} on an extra hardpoint", point + old, 0, 1, more(stock)
-    if "Spinal Rail Cannon" in book.weapons:
+    if "Spinal Rail Cannon" in book.weapons and not size:
         p = sheets.num(book.weapons["Spinal Rail Cannon"]["Price"]) + g["Capacitor Grid"]
         yield "Spinal Rail Cannon and grid, both guns removed", p, qty * old, 1, {"Weapon 1": "Spinal Rail Cannon", "Qty": 1, "Capacitor": "Yes"}
         yield "Spinal Rail Cannon and grid, on 2 extra hardpoints", p + 3 * point, 0, 1, {**more("Spinal Rail Cannon"), "Capacitor": "Yes"}
@@ -187,7 +184,7 @@ def candidates(book, base):
     for lv, p in book.ecm.items():
         if lv: yield f"ECM {lv}", p, 0, 1, {"ECM level": lv}
     for w, r in book.weapons.items():          # each beside the stock guns, as none of them takes a hardpoint
-        if r["Kind"] == "Gun" and r.get("Effect"): yield w, sheets.num(r["Price"]), 0, 1, more(w)
+        if r["Kind"] == "Gun" and r.get("Effect") and book.size(r) == size: yield w, sheets.num(r["Price"]), 0, 1, more(w)
     if "Stealth Hull" in g: yield "Stealth Hull", g["Stealth Hull"], 0, 1, {"Stealth Hull": "Yes"}
     if "Decoy" in g:
         for k in (1, 2, 4): yield f"Flare Canister and {k} decoy{'s' if k > 1 else ''}", g["Flare Canister"] + k * g["Decoy"], 0, 1, {"Decoys carried": k}
@@ -202,6 +199,8 @@ def price(book, args):
     n, seed = args.fights or 20000, args.seed or 1
     rows = []; path = None
     todo = [("Stock ship", 0, 0, 1, {})] + list(candidates(book, base))
+    per = PER_POINT          # a bigger class pays in proportion to the price of a ship with its basic guns
+    if book.size(book.weapons[book.ships[base]["Weapon 1"]]): per *= sheets.num(book.ships[base]["Total price"]) / 12000
     if args.only: todo = [t for t in todo if args.only.lower() in t[0].lower()]
     print(f"Each version of {base} fights the stock version, both flown as well as the simulator can.")
     for what, now, old, qty, change in todo:
@@ -209,7 +208,7 @@ def price(book, args):
         r = m.solve(final=n, start=opening(book, args, base))
         none, a, b, ran = r["wins"][:4]
         chance = (a + (none + ran) / 2) / n; pts = 100 * (chance - 0.5)
-        fits, advice = suggest(now, old, qty, pts)
+        fits, advice = suggest(now, old, qty, pts, per)
         if what.startswith("Nitro"): fits, advice = "", "Wait"                  # used up in a chase: an even duel cannot price it
         elif fits < 0 < now: fits, advice = "", "Not worth it"
         extra, _, verdict = guideline(sheets.num(book.ships[base]["Total price"]), now, old, qty, pts)
@@ -362,6 +361,24 @@ def contact_checks(book, p, go):
         for n, v in (("aims at the hull", E.AT_HULL), ("aims at the exposed component", E.AT_PART)): go("Larger ships", f"4x Merchant Clipper, {n}", ship("Merchant Clipper", many=4), foe, ship(foe), orders=always(part=v))
 
 
+def class_checks(book, p, go):
+    """Weapons for each class above Pinnace: whether equal fights go like a Pinnace duel, and what bigger ships do to smaller ones."""
+    ship = lambda name=p, **k: dict(ship=name, **k)
+    if "Gun Clipper" not in book.ships: return
+    guns = [n for n in book.ships if n.startswith("Gun ")]
+    for n in guns: go("Weapon classes, equal ships", n, ship(n), n, ship(n))
+    go("Weapon classes, equal ships", "Gun Corvette, 2 guns", ship("Gun Corvette", change={"Qty": 2}), "Gun Corvette, 2 guns", ship("Gun Corvette", change={"Qty": 2}))
+    for many, small, big in ((2, p, "Gun Sloop"), (4, p, "Gun Clipper"), (2, "Gun Sloop", "Gun Clipper"), (5, "Gun Clipper", "Gun Galleon"), (5, "Gun Galleon", "Gun Behemoth")):
+        go("Weapon classes, equal money", f"{many}x {small}", ship(small, many=many), big, ship(big))
+    go("Weapon classes, old guns", "Gun Clipper", ship("Gun Clipper"), "Merchant Clipper", ship("Merchant Clipper"))
+    for n in ("Gun Clipper", "Gun Galleon"):
+        c = sheets.CLASSES[book.size(book.hulls[book.ships[n]["Hull"]])]; armor, dr, pen = book.armors["Hex-Grid"]
+        go("Weapon classes, armor", f"{n}, Hex-Grid", ship(n, change={"Armor DR": dr, "PEN Def": pen}), n, ship(n))
+        size = sheets.num(book.weapons[f"{c} Torpedo"]["Damage"]) // sheets.num(book.weapons["Missile"]["Damage"])
+        go("Weapon classes, armor", f"{n}, Hex-Grid {size}x as strong", ship(n, change={"Armor DR": dr * size, "PEN Def": pen * size}), n, ship(n))
+        go("Weapon classes, torpedoes", f"{n} + tube, 2 torpedoes", ship(n, change={"Weapon 2": f"{c} Torpedo Tube", "Qty#2": 1, "Battery#2": 0, "Missiles carried": 2}), n, ship(n))
+
+
 def checks(book, args):
     p = args.ship; stock = dict(ship=p); lasers = {"Weapon 1": "Knife Laser"}
     go = lambda *x, **o: None if args.only and args.only.lower() not in x[0].lower() else run_check(book, args, *x, **o)
@@ -417,6 +434,7 @@ def checks(book, args):
     resisted(book, p, go)
     go("Ambush", f"{p}, starting 1 tick apart", stock, "Laser Pinnace", dict(ship="Laser Pinnace"), start=1)
     contact_checks(book, p, go)
+    class_checks(book, p, go)
     rail = dict(ship=p, change={"Weapon 1": "Rail Cannon (prototype)"})
     go("Slow weapon", "2x prototype rail cannon, starts uncharged", rail, p, stock)
     go("Slow weapon", "2x prototype rail cannon, starts charged", rail, p, stock, start_charged=1)

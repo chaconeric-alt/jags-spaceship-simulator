@@ -53,7 +53,7 @@ def options(S, W, group):
             E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
             E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any(), virus),
             E.P_FREE: [E.FREE_FIRST, E.REPAIR_FIRST, E.NEVER_FREE] if hits(E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND) else [E.FREE_FIRST],
-            E.P_TOUCH: ([E.GRAPPLE_ON] if s[E.GOAL] == E.BOARD else []) + [E.KEEP_CLEAR, E.RAM],
+            E.P_TOUCH: ([E.GRAPPLE_ON, E.GRAPPLE_TIGHT] if s[E.GOAL] == E.BOARD else []) + [E.KEEP_CLEAR, E.RAM],
             E.P_GAMBLE: [E.LAST_RESORT, E.NO_GAMBLE, E.GAMBLE_EARLY],
             E.P_REBOOT: [E.REBOOT_FIRST, E.MEND_FIRST, E.NO_REBOOT] if s[E.ENG_LV] else [E.REBOOT_FIRST],
             E.P_PART: [E.AT_HULL, E.AT_PART] if len(mine) and S[S[:, E.SIDE] != s[E.SIDE], E.EXPOSE].any() else [E.AT_HULL]}
@@ -295,7 +295,7 @@ def orders(row, captain=False, sensors=False):
     if row[E.P_FLARE]: t += ", save flares" if row[E.P_FLARE] > 10**6 else ", flares at big missiles only"
     if row[E.P_SOLO]: t += ", save REA to dodge"
     if row[E.P_FREE]: t += ("", ", repair before breaking free", ", never stop to break free")[row[E.P_FREE]]
-    if row[E.P_TOUCH]: t += ("", ", ram at 0 km", ", board at 0 km")[row[E.P_TOUCH]]
+    if row[E.P_TOUCH]: t += ("", ", ram at 0 km", ", board at 0 km", ", board at 0 km and keep tightening the grapple")[row[E.P_TOUCH]]
     if row[E.P_PART]: t += ", aim at the exposed component"
     if row[E.P_GAMBLE] != E.LAST_RESORT: t += (", never gamble on System Failure", "", ", gamble on System Failure from 8 disruption")[row[E.P_GAMBLE]]
     if row[E.P_REBOOT]: t += ("", ", repair before restarting systems", ", never restart systems")[row[E.P_REBOOT]]

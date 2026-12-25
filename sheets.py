@@ -11,8 +11,10 @@ ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weap
 GOALS = {"cripple": E.CRIPPLE, "escape": E.ESCAPE, "board": E.BOARD, "cripple or run": E.CRIPPLE_OR_RUN}
 
 
+CLASSES = ("Pinnace", "Sloop", "Clipper", "Galleon", "Cruiser", "Behemoth")      # what the Class columns may say, from small to large; blank is the first
 BIG_CREW = 24                                  # with this many, a hit on the crew reaches only some of the decks
 STATIONS = {"ship": 0, "station": 1, "large station": 2}       # what the Kind column on the Hulls tab may say
+LANCE = "Laser Lance"; LANCE_BESIDE = 10300      # such a weapon needs a battery of its own, or the rest of $20,000 in the price
 HARD_POINT = (6000, 1500)                       # a first extra hardpoint in battery 0 or 1; each more costs double the last
 HARDPOINTS = {"Knife Laser": 0, "Spinal Rail Cannon": 2}       # every other weapon takes one
 
@@ -117,7 +119,7 @@ class Book:
     def gun(self, name, index, battery):
         if name not in self.weapons: raise SystemExit(f'No weapon called "{name}" on the Weapons tab.')
         w = self.weapons[name]
-        if w["Kind"] == "Launcher": return [index, 0, 0, 1, 1000, 0, 0, battery, 1, 0]
+        if w["Kind"] == "Launcher": return [index, self.missile_size(w), 0, 1, 1000, 0, 0, battery, 1, 0]
         if w["Kind"] == "Ammo": raise SystemExit(f'{name} is ammunition. Fit a Missile Tube and set how many are carried.')
         return [index, num(w["Damage"]), int(w["Type"] == "PEN"), num(w["Shots per round"], 1), num(w["Km per -1 to hit"]),
                 num(w["To-hit bonus"]), num(w.get("Rounds to recharge")), battery, 0,
@@ -135,9 +137,10 @@ class Book:
         if hull and need > have: found.append(f"its weapons need {need} hardpoints and it has {have}")
         elif hull and front > room: found.append(f"its battery 0 weapons need {front} hardpoints and only {room} can be used for battery 0")
         for w, q, b in guns:
-            if w == "Lureax Laser Lance" and any(b == c and v != w for v, _, c in guns) and not self.lance_paid(s):
-                found.append("the Laser Lance must have a battery of its own, unless its full $20,000 price is paid")
+            if LANCE in w and any(b == c and v != w for v, _, c in guns) and not self.lance_paid(s):
+                found.append(f"the {w} must have a battery of its own, unless its full price of ${num(self.weapons[w]['Price']) + self.lance_extra(w):,} is paid")
             if w.startswith("Station") and str(hull.get("Kind") or "Ship") == "Ship": found.append(f"only a space station can mount the {w}")
+            if self.size(self.weapons[w]) > self.size(hull): found.append(f"the {w} is too big for it. It can mount weapons up to {CLASSES[self.size(hull)]} class")
             if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
         if num(s.get("Decoys carried")) and s.get("Flare Canister") != "Yes": found.append("it carries decoys but has no Flare Canister to launch them")
@@ -145,8 +148,28 @@ class Book:
         return found
 
     @staticmethod
-    def lance_paid(s):
-        return num(s.get("Other cost")) >= 10300          # the rest of the $20,000 for a Lance in battery 0
+    def size(row):
+        """Where a weapon's or hull's class comes in CLASSES."""
+        name = str(row.get("Class") or CLASSES[0]).strip().capitalize()
+        if name not in CLASSES: raise SystemExit(f'"{row["Class"]}" is not a class the simulator knows. It knows {", ".join(CLASSES)}.')
+        return CLASSES.index(name)
+
+    def ammo(self, tube):
+        """What a missile tube fires: the names of its missile and its rocket on the Weapons tab."""
+        c = CLASSES[self.size(tube)]
+        return ("Missile", "Rocket") if c == CLASSES[0] else (f"{c} Torpedo", f"{c} Rocket")
+
+    def missile_size(self, tube):
+        """Damage of a tube's missiles as a percentage of a Pinnace's."""
+        big = self.weapons.get(self.ammo(tube)[0]); small = self.weapons.get("Missile")
+        return round(100 * num(big["Damage"]) / num(small["Damage"])) if big and small else 100
+
+    def lance_extra(self, w):
+        """The rest of the price of a Lance that fires with other guns: $10,300 on the first one's $9,700."""
+        return round(num(self.weapons[w]["Price"]) * LANCE_BESIDE / 9700, -2)
+
+    def lance_paid(self, s):
+        return num(s.get("Other cost")) >= max((self.lance_extra(w) for k in range(1, 5) if LANCE in (w := s.get(f"Weapon {k}") or "") and w in self.weapons), default=0)
 
     def gun_names(self, ship, s=None):
         """The name of each gun on a ship, in the order `ship` lists them."""

@@ -12,7 +12,6 @@ GEAR = {"hardening": ("MIL Hardening", "MIL Hardening"), "recharge": ("Shield Re
         "firewall": ("Computer Firewall", "Computer Firewall"), "slick": ("Anti-Grapple", "Anti-Grapple System"), "shielding": ("EMP Shielding", "EMP Shielding"), "drone": ("Search Drone", "Search Drone"),
         "grappler": ("Aggressive Grappler", "Aggressive Grappler"), "penetrator": ("Boarding Penetrator", "Boarding Penetrator"), "guard": ("Security System", "Security System")}      # field: (Ships column, name on the Equipment tab)
 LIMITS = {"move": ("Move", "Max Move"), "off": ("Off", "Max Off"), "dfn": ("Def", "Max Def")}
-LANCE = "Lureax Laser Lance"; LANCE_EXTRA = 10300      # the rest of the $20,000 for a Lance that fires with other guns
 LUX = 75                                               # Lux Styling, for each of the full crew
 SHOWN = {"Move": "Move", "Off": "Offense", "Def": "Defense"}
 COUNTS = {"bp": 10_000_000, "missiles": 999, "rockets": 999, "parasites": 999, "nitro": 99, "flares": 999, "decoys": 999, "marines": 99, "extra0": 6, "extra1": 6}
@@ -43,7 +42,7 @@ def from_ship(book, name):
         note = note[:made.start()]; d["source"] = made[2] if made[2] in book.ships else ""; paid = made[1] or ""
         for field, what in (("rig", "Nitro Rig"), ("lux", "Lux Styling"), ("lance", "Laser Lance")):
             if what in paid and d["other"] >= extras(book, d)[field][1]: d[field] = True; d["other"] -= extras(book, d)[field][1]
-    elif d["other"] >= LANCE_EXTRA and any(g["weapon"] == LANCE for g in d["guns"]): d["lance"] = True; d["other"] -= LANCE_EXTRA
+    elif (more := lance_extra(book, d)) and d["other"] >= more: d["lance"] = True; d["other"] -= more
     d["notes"] = note
     return d
 
@@ -51,9 +50,13 @@ def from_ship(book, name):
 def is_design(s): return bool(re.search(rf"{MARK}(?: from .*?)?\.$", s.get("Notes") or ""))
 
 
+def lance_extra(book, d):
+    return max((book.lance_extra(g["weapon"]) for g in d["guns"] if sheets.LANCE in g["weapon"]), default=0)
+
+
 def extras(book, d):
     """Costs with no column of their own, which go in Other cost."""
-    return {"rig": ("Nitro Rig", book.gear.get("Nitro Rig", 500)), "lux": ("Lux Styling", LUX * num(book.hulls[d["hull"]].get("Full crew"))), "lance": ("Laser Lance beside other guns", LANCE_EXTRA)}
+    return {"rig": ("Nitro Rig", book.gear.get("Nitro Rig", 500)), "lux": ("Lux Styling", LUX * num(book.hulls[d["hull"]].get("Full crew"))), "lance": ("Laser Lance beside other guns", lance_extra(book, d) or sheets.LANCE_BESIDE)}
 
 
 def clean(book, q):
@@ -174,7 +177,9 @@ def hints(book, d):
     if d["missiles"] + d["rockets"] + d["parasites"] and "Launcher" not in kinds: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
     if d["marines"] > num(book.hulls[d["hull"]].get("Full crew")) - num(book.hulls[d["hull"]].get("Min crew")): found.append("There are more marines than berths left over by the smallest crew.")
     if d["parasites"]: found.append(f"Parasites (${num(book.weapons.get('Parasite', {}).get('Price')):,}) are bought separately, so they are not in the price.")
-    if d["missiles"] + d["rockets"] + d["flares"] + d["decoys"]: found.append(f"Missiles ($500), rockets ($100), flares ($100) and decoys (${book.gear.get('Decoy', 0):,}) are bought separately, so they are not in the price.")
+    if d["missiles"] + d["rockets"] + d["flares"] + d["decoys"]:
+        tube = next((book.weapons[g["weapon"]] for g in d["guns"] if book.weapons[g["weapon"]]["Kind"] == "Launcher"), {}); big, small = (book.weapons.get(n, {}) for n in book.ammo(tube))
+        found.append(f"{'Torpedoes' if book.size(tube) else 'Missiles'} (${num(big.get('Price')):,}), rockets (${num(small.get('Price')):,}), flares ($100) and decoys (${book.gear.get('Decoy', 0):,}) are bought separately, so they are not in the price.")
     return found
 
 

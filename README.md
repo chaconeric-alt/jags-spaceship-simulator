@@ -50,7 +50,7 @@ The same engine runs from a terminal, for price tables and test batteries:
 | `python simulate.py watch "Ships and Battle Setup.xlsx"` | Prints one fight |
 | `python simulate.py price "Ships and Battle Setup.xlsx"` | Prices every weapon and upgrade on a Pinnace |
 | `python simulate.py rivals "Ships and Battle Setup.xlsx"` | Fights and flees every standard opponent |
-| `python simulate.py checks "Ships and Battle Setup.xlsx"` | Mirror matches, crew skill, electronic warfare, missiles, resisted attacks, escape, System Failure, boarding, ramming, larger ships and more |
+| `python simulate.py checks "Ships and Battle Setup.xlsx"` | Mirror matches, crew skill, electronic warfare, missiles, resisted attacks, escape, System Failure, boarding, ramming, breaking a grapple, larger ships, weapon classes and more |
 
 Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. Add `--crew` to choose the crew for prices. The price table takes about an hour and the full set of checks several hours, longer still with very large ships. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
 
