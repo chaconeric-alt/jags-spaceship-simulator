@@ -62,7 +62,7 @@ function crewForm(x, redraw) {
   const c = x.crew, s = shipOf(x.ship), guns = s.guns.flatMap(g => Array(g.qty).fill(g.name));
   const row = (label, o, none) => [h("span", null, label),
     choose(o.level, [...(none ? [[0, "None aboard"]] : []), ...LEVELS.map(([v, t]) => [v, `${t} (level ${v})`])], v => { o.level = +v; redraw(); }, label + " level"),
-    o.level ? number(o, "bonus", -5, 20, label + " skill", redraw) : h("span"), o.level && !none && label !== "Sensors" ? number(o, "rea", 0, 40, label + " REA", redraw) : h("span")];
+    o.level ? number(o, "bonus", -5, 20, label + " skill", redraw) : h("span"), o.level && !none ? number(o, "rea", 0, 40, label + " REA", redraw) : h("span")];
   const preset = data.crews.map((k, i) => [i, k.name]);
   return [h("div.crew", null, h("span.h", null, "Crew"), h("span.h", null, "Level"), h("span.h", null, "Skill"), h("span.h", null, "REA"),
       row("Pilot", c.pilot), c.gunners ? c.gunners.map((g, i) => row(`Gunner ${i + 1}`, g)) : row("Gunners", c.gunner), row("Engineer", c.engineer, true), c.engineer.level ? row("Assistant engineer", c.assistant, true) : null, row("Sensors", c.sensors), row("Captain (Tactics)", c.captain, true)),

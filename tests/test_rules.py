@@ -8,6 +8,7 @@ DUEL = np.array([  # The Last Minute and the Proxima Raider, Space Combat p. 3
     [0, 0, 5333, 0, 0, 30, 72, 3, 3, 3, 4, 2, 11, 4, 2, 4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [1, 1, 2667, 0, 0, 30, 72, 4, 4, 4, 4, 2, 10, 4, 2, 4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]], np.int64)
 DUEL = np.pad(DUEL, ((0, 0), (0, len(E.SHIP) - DUEL.shape[1])))     # newer columns are all off at 0
+DUEL[:, E.SENS_REA] = 10
 GUNS = np.array([[i, 250, 1, 2, 250, 0, 0, 0, 0, 0] + [[2, 10, 4, 3], [2, 10, 3, 2]][i] for i in (0, 0, 1, 1)], np.int64)
 GUNS = np.pad(GUNS, ((0, 0), (0, len(E.MOUNT) - GUNS.shape[1])))
 
@@ -19,7 +20,8 @@ def plan(a, b):
 
 def hit(w, i, t, ticks, off=0):
     z = np.zeros(2, np.int64)
-    return E.to_hit(w, i, t, DUEL, GUNS, np.array([0, ticks]), z, np.array([off, 0]), z, z, z, z, np.zeros(8, np.int64))
+    ew = np.zeros((2, len(E.X)), np.int64); ew[:, [E.X_SUITE, E.X_ECM]] = -99
+    return E.to_hit(w, i, t, DUEL, GUNS, E.DEFAULT_SETTINGS, np.array([0, ticks]), z, np.array([off, 0]), z, z, ew, np.zeros(8, np.int64))
 
 
 def test_worked_example_to_hit():
@@ -235,3 +237,74 @@ def test_missile_that_runs_dry_blasts_its_target():
     got = [e["result"] for _, _, e in events(S, W, p, "missile", G=G)]
     assert E.M_BLAST in got and E.M_HIT not in got
     assert {e["base"] for _, _, e in events(S, W, p, "damage", G=G) if e["gun"] < 0} == {500}
+
+
+# ---- round 4: electronic warfare ----------------------------------------------------
+def watching(jobs, a=AIM_STOCK, b=AIM_STOCK):
+    p = plan(a, b); p[:, :, E.P_SENSE] = jobs
+    return p
+
+
+def test_each_sensor_job_costs_rea():
+    S = with_(DUEL, suite=1, ecm=1, jammer=1, decoys=5)
+    for rea, most in ((4, 0), (5, 1), (10, 2), (15, 3), (20, 4)):
+        rows = [e for _, _, e in events(with_(S, sens_rea=rea), GUNS, watching(15), "sensors")]
+        assert max(bin(e["jobs"]).count("1") for e in rows) == most
+    assert all(e["jobs"] == E.J_JAM for _, _, e in events(S, GUNS, watching(E.J_JAM), "sensors"))
+
+
+def test_a_lone_pilot_gives_up_shots_for_sensor_work():
+    S = with_(DUEL, solo=1, pilot_rea=15, eng_lv=0, ecm=1); spent = {}
+    for name in ("shot", "dodge"):
+        for f, r, e in events(S, GUNS, watching(E.J_ECM), name): spent[f, r, e["ship"]] = spent.get((f, r, e["ship"]), 0) + (2 if e.get("aim") else 1)
+    assert max(spent.values()) == 1
+
+
+def test_ecm_and_suite_only_work_when_run():
+    S = with_(DUEL, ecm=2, suite=1); far = [2] + AIM_STOCK[1:]
+    off = [e for _, _, e in events(S, GUNS, watching(0, far, far), "shot")]; on = [e for _, _, e in events(S, GUNS, watching(3, far, far), "shot")]
+    assert all(e["ecm"] == 0 and e["suite"] == 0 for e in off) and any(e["ecm"] == -2 for e in on) and any(e["suite"] == 2 for e in on)
+
+
+def test_jammer_takes_two_a_level_from_enemy_sensors():
+    S = DUEL.copy(); S[0, E.JAMMER] = 2; seen = set()
+    rows = events(S, GUNS, watching(E.J_JAM), "sensors"); jammer = {(f, r): e for f, r, e in rows if e["ship"] == 0}
+    for f, r, e in rows:
+        if e["ship"] == 0: assert e["jam"] == 0; continue
+        works = (f, r) in jammer and jammer[f, r]["margin"] >= 0
+        assert e["jam"] == (4 if works else 0) and e["margin"] == e["dice"] + 4 - e["dis"] - e["jam"] - 10; seen.add(works)
+    assert seen == {True, False}
+
+
+def test_decoy_draws_half_the_shots_until_hit():
+    S = with_(DUEL, dp=10**8); S[0, E.DECOYS] = 99; S[0, E.SENS] = 20; G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 20      # nobody is hurt, and the decoys always work
+    p = watching(E.J_DECOY); shots = [e for _, _, e in events(S, GUNS, p, "shot", G=G) if e["target"] == 0]; fooled = [e for _, _, e in events(S, GUNS, p, "decoyed", G=G)]
+    assert {e["ship"] for e in fooled} == {0} and any(e["gone"] for e in fooled) and any(not e["gone"] for e in fooled)
+    assert .2 < len(fooled) / len(shots) < .5                       # less than half, as a hit leaves the ship bare until the next round
+    out = E.simulate(60, 0, S, GUNS, p[None], G)[2]; launched = [e for _, _, e in events(S, GUNS, p, "sensors", G=G) if e["jobs"] & E.J_DECOY]
+    assert out[0, E.O_DECOY] == len(launched) > 60
+
+
+def test_stealth_hull_needs_a_lock():
+    S = DUEL.copy(); S[0, E.STEALTH] = 1; S[:, E.MISSILES] = 2; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; far = [2] + AIM_STOCK[1:]; p = plan(far, far)
+    sensed = {(f, r, e["ship"]): e["margin"] for f, r, e in events(S, W, p, "sensors")}; seen = set()
+    for f, r, e in events(S, W, p, "shot"):
+        hidden = e["target"] == 0 and e["km"] >= 1000 and sensed[f, r, e["ship"]] < 4
+        assert e["hide"] == (-3 if hidden else 0); seen.add(hidden)
+    assert seen == {True, False}
+    assert all(sensed[f, r, 1] >= 4 for f, r, e in events(S, W, p, "launch") if e["distance"] > 0)
+    assert any(e["reason"] == E.H_LOCK for _, _, e in events(S, W, p, "hold"))
+    burn = [2, 0, 0, 0, E.E_BURN] + AIM_STOCK[5:]; S[0, E.ENG] = 30                # a ship that is always burning is always seen
+    assert all(e["hide"] == 0 for _, _, e in events(S, GUNS, plan(burn, far), "shot"))
+
+
+def test_ecm_can_blind_a_missile():
+    S = with_(DUEL, missiles=4); S[0, E.ECM] = 1; W = GUNS.copy(); W[3, E.W_LAUNCH] = 1; p = watching(0); p[:, :, E.P_PD] = 10**9
+    tries = events(S, W, p, "softkill"); per = {}
+    assert tries and all(e["ship"] == 0 and e["need"] == 4 and e["margin"] == e["dice"] + e["bonus"] - 4 - e["dis"] - 10 for _, _, e in tries)
+    for f, r, e in tries: per[f, r] = per.get((f, r), 0) + 1
+    assert max(per.values()) <= 2
+    out = E.simulate(60, 0, S, W, p[None], E.DEFAULT_SETTINGS)[2]; assert out[0, E.O_SOFT] == sum(e["margin"] >= 4 for _, _, e in tries)
+    p[:, :, E.P_SENSE] = E.J_ECM; per = {}
+    for f, r, e in events(S, W, p, "softkill"): per[f, r] = per.get((f, r), 0) + 1
+    assert max(per.values()) == 1                                    # running ECM against guns uses half the operator's REA

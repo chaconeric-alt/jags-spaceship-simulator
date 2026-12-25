@@ -19,6 +19,17 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - A gun that fires as ships pass through a tick cannot fire again that round.
 - Ships part by agreement when every ship still fighting is trying to escape or has broken off.
 - A missile that runs out of fuel beside its target does a tenth of its damage.
-- A ship can launch two flares a round. The Sensor Operations roll at +8 must be made by the missile's targeting score, 4.
+- Each flare costs the sensor operator 5 REA. The Sensor Operations roll at +8 must be made by the missile's targeting score, 4.
 - A flywheel gives the engineer's level + 2 once it holds 10 points. That doubles after 15 more, then 20 more, then 25.
 - The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
+
+## Electronic warfare
+
+A sensor operator makes one roll a round, and each job costs 5 REA: running the sensor suite, ECM or a jammer, launching a decoy, firing a flare, or turning ECM on a missile. Captains choose which jobs to pay for. The rulebook gives the 5 REA for ECM against missiles. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.
+
+- **ECM on a missile:** the roll takes -4 and must be made by the missile's targeting score, 4.
+- **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level.
+- **Decoy:** half of the shots and missiles go for it until a hit destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
+- **Stealth hull:** from 1 tick or more, an enemy whose sensor roll is not made by 4 takes -3 to hit and cannot launch missiles. A Hard Burn gives the ship away.
+
+A jammer is worth nothing against a ship without electronics, so the checks try each device against the kind of enemy it is meant for, next to the same fight without it. `--only Electronics` runs them.

@@ -44,6 +44,7 @@ class Book:
         self.armors = {r["Armor"]: (num(r["Price"]), num(r["DR"]), num(r["PEN Def"])) for r in gear if r.get("Armor")}
         self.shields = {r["Shield"]: (num(r["Price#2"]), num(r["Power Field"])) for r in gear if r.get("Shield")}
         self.ecm = {num(r["ECM level"]): num(r["Price#3"]) for r in gear if r.get("ECM level") is not None}
+        self.jammer = {num(r["Jammer level"]): num(r["Price#5"]) for r in gear if r.get("Jammer level") is not None} or {0: 0}      # older sheets have none
         self.gear = {r["Other equipment"]: num(r["Price#4"]) for r in gear if r.get("Other equipment")}
         self.points = {num(r["Points added to one limit"]): num(r["Total price"]) for r in gear if r.get("Points added to one limit") is not None}
         self.plus_one = self.points[1]
@@ -85,7 +86,8 @@ class Book:
                num(c["Sensor Ops bonus"]), num(c["Sensor Ops level"]), num(s["Missiles carried"]), num(s["Rockets carried"]),
                yes("Shield Recharge"), yes("Sensor Suite"), yes("Flywheel"), yes("Capacitor"), num(s["Nitro charges"]),
                num(s["ECM level"]), goal, num(c.get("Assistant bonus")), num(c.get("Assistant level")),
-               num(c.get("Captain bonus")), num(c.get("Captain level")), int(c.get("One-person") == "Yes"), num(s.get("Flares carried"))]
+               num(c.get("Captain bonus")), num(c.get("Captain level")), int(c.get("One-person") == "Yes"), num(s.get("Flares carried")),
+               num(c.get("Sensor Ops REA"), 10), num(s.get("Jammer level")), yes("Stealth Hull"), num(s.get("Decoys carried"))]
         guns = []
         for k in range(1, 5):
             w = s.get(f"Weapon {k}")
@@ -123,6 +125,7 @@ class Book:
                 found.append("the Laser Lance must have a battery of its own, unless its full $20,000 price is paid")
             if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
+        if num(s.get("Decoys carried")) and s.get("Flare Canister") != "Yes": found.append("it carries decoys but has no Flare Canister to launch them")
         if s.get("Shield Recharge") == "Yes" and not num(s.get("Power Field")): found.append("the Shield Recharge Module needs a shield generator")
         return found
 

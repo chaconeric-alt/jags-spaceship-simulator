@@ -52,8 +52,10 @@ class App:
             q = b.weapons[w]
             guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
                              km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher"))
-        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor") if s.get(g) == "Yes"]
+        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull") if s.get(g) == "Yes"]
         if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
+        if num(s.get("Jammer level")): gear.append(f"Jammer {num(s['Jammer level'])}")
+        if num(s.get("Decoys carried")): gear.append(f"Decoys x{num(s['Decoys carried'])}")
         if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
         if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
         return dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
@@ -67,7 +69,7 @@ class App:
             one = lambda who, d=None: dict(bonus=num(c.get(who + " bonus")), level=num(c.get(who + " level")), rea=num(c.get(who + " REA"), 12), init=num(c.get(who + " initiative"), 2))
             extra = lambda who: one(who) if num(c.get(who + " level")) else dict(one(who), bonus=4)      # what to offer if one is added
             each = [one(f"Gunner {k}") for k in range(1, 5) if c.get(f"Gunner {k} bonus") is not None]
-            crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=one("Sensor Ops"), gunners=each,
+            crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=dict(one("Sensor Ops"), rea=num(c.get("Sensor Ops REA"), 10)), gunners=each,
                               captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
         return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
@@ -78,10 +80,10 @@ class App:
         return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
                                 crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"])) for n, h in b.hulls.items()],
                     armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
-                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], points=b.points, hard=b.hard_point,
+                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), points=b.points, hard=b.hard_point,
                     weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
                                   points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
-                    gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items()}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
+                    gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
 
     def source(self):
         """Where the ships come from, for the top of the page."""
@@ -218,7 +220,7 @@ class App:
                 c = crew.get(key) or {}
                 change[f"{who} bonus"] = whole(c.get("bonus"), -5, 20, f"{who} skill"); change[f"{who} level"] = whole(c.get("level"), 1, 4, f"{who} level")
                 for field, column in extra: change[f"{who} {column}"] = whole(c.get(field), 0 if field == "rea" else -5, 40, f"{who} {column}")
-            skill("Pilot", "pilot", [("rea", "REA")]); skill("Gunner", "gunner", [("rea", "REA"), ("init", "initiative")]); skill("Sensor Ops", "sensors")
+            skill("Pilot", "pilot", [("rea", "REA")]); skill("Gunner", "gunner", [("rea", "REA"), ("init", "initiative")]); skill("Sensor Ops", "sensors", [("rea", "REA")])
             for k in range(1, 5): change[f"Gunner {k} bonus"] = None
             for k, c in enumerate(crew.get("gunners") or [], 1):
                 for field, column, lo, hi in (("bonus", "bonus", -5, 20), ("level", "level", 1, 4), ("rea", "REA", 0, 40), ("init", "initiative", -5, 20)):

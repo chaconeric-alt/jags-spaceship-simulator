@@ -5,7 +5,7 @@ to keep back from movement, gunnery, engineer action, the worst shot a slow weap
 (for a ship allowed to run) how much damage makes it break off, and which
 missiles to shoot down, how much disruption makes the engineer stop to repair, whose roll the
 captain helps, when to launch missiles, which missiles are worth a flare, and whether a pilot
-flying alone saves REA to dodge.
+flying alone saves REA to dodge, and which jobs the sensor operator spends REA on.
 A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
 situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
 and the captain re-reads the situation every round.
@@ -41,11 +41,22 @@ def options(S, W, group):
             E.P_RUN: [E.NEVER, 200, 150, 100, 67, 33, 1] if s[E.GOAL] == E.CRIPPLE_OR_RUN else [E.NEVER],
             E.P_PD: [0, 1000, 10**9] if len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_FIX: [1, 5, 9, E.NEVER],
-            E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[E.SUITE] or s[E.ECM] else []) if s[E.CAPT_LV] else [E.TO_PILOT],
+            E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any() or S[S[:, E.SIDE] != s[E.SIDE], E.STEALTH].any() else []) if s[E.CAPT_LV] else [E.TO_PILOT],
             E.P_LAUNCH: ([E.LAUNCH, E.HOLD, E.CLOSE] + ([E.ROCKETS_FIRST] if s[E.MISSILES] and s[E.ROCKETS] else [])
                          if s[E.MISSILES] + s[E.ROCKETS] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
             E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
-            E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST]}
+            E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
+            E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any())}
+
+
+def sensor_jobs(s, missiles):
+    """The sets of jobs a sensor operator has the REA for. Doing less is only an option if the REA or a decoy may be better saved."""
+    jobs = [j for j, c in ((E.J_SUITE, E.SUITE), (E.J_ECM, E.ECM), (E.J_JAM, E.JAMMER), (E.J_DECOY, E.DECOYS)) if s[c]]
+    room = max(0, s[E.PILOT_REA] - 5) // 5 if s[E.SOLO] else s[E.SENS_REA] // 5
+    sets = [sum(j for k, j in enumerate(jobs) if n >> k & 1) for n in range(1 << len(jobs))]
+    size = lambda m: bin(m).count("1"); most = min(room, len(jobs))
+    less = s[E.SOLO] or (missiles and (s[E.FLARES] or s[E.ECM]))
+    return sorted((m for m in sets if size(m) <= room and (less or size(m) == most or (s[E.DECOYS] and size(m) == most - 1 and not m & E.J_DECOY))), key=lambda m: (-size(m), m)) or [0]
 
 
 def situations(S, W):
@@ -153,7 +164,7 @@ class Match:
                     changed |= attempt(cands)
                     changed |= attempt(shuffled(g, b, 40, 3))
                     for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX,
-                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO):
+                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE):
                         cands = []
                         for v in o[x]:
                             c = best.copy(); c[g, b, x] = v
@@ -219,7 +230,10 @@ CAPTAIN = ("pilot", "engineer", "first shot", "sensors")
 SIT = ("Even", "Enemy disrupted", "Disrupted")
 
 
-def orders(row, captain=False):
+JOBS = ((E.J_SUITE, "sensor suite"), (E.J_ECM, "ECM"), (E.J_JAM, "jammer"), (E.J_DECOY, "decoys"))
+
+
+def orders(row, captain=False, sensors=False):
     t = f"range {row[E.P_RANGE]}, {POSTURE[row[E.P_POST]]}"
     if row[E.P_RESERVE]: t += f", keep {row[E.P_RESERVE]} SP"
     if row[E.P_GUN]: t += ", aim"
@@ -232,12 +246,14 @@ def orders(row, captain=False):
     if row[E.P_LAUNCH]: t += ("", ", hold missiles", ", launch missiles within 1 tick", ", launch rockets first")[row[E.P_LAUNCH]]
     if row[E.P_FLARE]: t += ", save flares" if row[E.P_FLARE] > 10**6 else ", flares at big missiles only"
     if row[E.P_SOLO]: t += ", save REA to dodge"
+    if sensors: t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
     return t
 
 
 def describe(S, plan, group, sits):
     """The plan in words; one line when it never changes."""
-    rows = [(s, orders(plan[group, s], S[S[:, E.GROUP] == group][0, E.CAPT_LV] > 0)) for s in sits]
+    ship = S[S[:, E.GROUP] == group][0]; choice = np.count_nonzero(ship[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]]) > 1 or ship[E.SOLO] and ship[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any()
+    rows = [(s, orders(plan[group, s], ship[E.CAPT_LV] > 0, choice)) for s in sits]
     if len({t for _, t in rows}) == 1: return rows[0][1]
     name = lambda s: SIT[s % 3] + (" + recharging" if s // 3 % 2 else "") + (" + enemy recharging" if s >= 6 else "")
     return "; ".join(f"{name(s)}: {t}" for s, t in rows)

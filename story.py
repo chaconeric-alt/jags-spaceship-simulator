@@ -5,7 +5,7 @@ needed) and how things stood afterwards. The app shows them one at a time or as 
 """
 import numpy as np
 import engine as E
-from tactics import CAPTAIN, ENGINEER, POSTURE
+from tactics import CAPTAIN, ENGINEER, JOBS, POSTURE
 
 PHASES = ("Pre-round", "Initiative", "Maneuver", "Fire", "Result")
 NAMES = list(E.EVENTS)
@@ -40,6 +40,10 @@ def eased(raw, after, level):
     return [(f"Level {level} {'doubles penalties' if level <= 1 else 'ignores part of the penalties'}", after - raw)]
 
 
+def eased_by(penalty, level):
+    return int(E.eased(penalty, level))
+
+
 class Story:
     def __init__(self, S, W, G, names, guns):
         self.S, self.W, self.G, self.names = S, W, G, names
@@ -48,7 +52,7 @@ class Story:
         self.number = []                       # which gun of its own ship each one is
         for w in range(len(W)):
             i = int(W[w, E.W_SHIP]); first[i] = first.get(i, 0) + 1; self.number.append(first[i])
-        self.electronic = bool(S[:, E.SUITE].any() or S[:, E.ECM].any() or (S[:, E.CAPT_LV] > 0).any())
+        self.electronic = bool(S[:, [E.SUITE, E.ECM, E.JAMMER, E.STEALTH, E.DECOYS, E.CAPT_LV]].any())
 
     def gun(self, w):
         return "Missile" if w < 0 else f"Gunner {self.number[w]} ({self.gun_name[w]})"
@@ -62,7 +66,7 @@ class Story:
             if n < size: break
             size *= 4
         self.steps = []; self.problems = []; self.missiles = {}
-        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0) for _ in self.names]
+        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0) for _ in self.names]
         rows = [(int(r[0]), NAMES[r[1]], dict(zip(COLUMNS[NAMES[r[1]]], (int(x) for x in r[2:])))) for r in log[:n]]
         i = 0; self.round = 0; self.order = []
         while i < len(rows):
@@ -87,7 +91,7 @@ class Story:
 
     # ---- pre-round -----------------------------------------------------------
     def on_state(self, rows):
-        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"]) for e in rows]
+        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"], decoy=e["decoy"]) for e in rows]
         if self.steps and now != self.ships:   # the steps so far should add up to what the engine holds
             self.problems.append(f"Round {self.round}: the steps give {self.ships}, the engine has {now}")
         done = self.steps and self.steps[-1]["r"] == self.round
@@ -102,6 +106,7 @@ class Story:
             if e["dis"]: t += f", disruption {e['dis']}"
             if e["far"]: t += f", {e['far']} of 3 rounds at 10 ticks or more"
             if e["running"]: t += ", running"
+            if e["decoy"]: t += ", a decoy beside it"
             lines.append(t)
         self.add(0, "round", None, f"Round {self.round} begins", lines=lines)
 
@@ -187,12 +192,21 @@ class Story:
         self.add(1, "pilot", i, f"{self.names[i]}'s pilot makes {e['pilot_sp']} success point{'' if e['pilot_sp'] == 1 else 's'}", [r], lines, "good" if r["ok"] else "bad")
 
     def on_sensors(self, e):
-        if not self.electronic: return          # the roll changes nothing unless a ship has a suite or ECM
+        if not self.electronic: return          # the roll changes nothing unless a ship has electronics
         i = e["ship"]
-        r = roll("Sensor operations", e["dice"], [("Skill", e["bonus"]), ("Disruption", -e["dis"])] + eased(-e["dis"], e["eased"], int(self.S[i, E.SENS_LV])) + [("Captain", e["lent"])])
-        lines = []
-        if self.S[i, E.SUITE]: lines.append(f"Sensor Suite {'cuts range penalties by ' + str(self.S[i, E.SENS_LV]) if r['ok'] else 'gives nothing'} this round.")
-        if self.S[i, E.ECM]: lines.append(f"ECM {'gives -' + str(self.S[i, E.ECM]) + ' to any enemy whose sensor roll is lower' if r['ok'] else 'does nothing'} this round.")
+        S = self.S; jobs = e["jobs"]; penalty = -e["dis"] - e["jam"]; lines = []
+        r = roll("Sensor operations", e["dice"], [("Skill", e["bonus"]), ("Disruption", -e["dis"]), ("Enemy jammer", -e["jam"])] + eased(penalty, e["eased"], int(S[i, E.SENS_LV])) + [("Captain", e["lent"])])
+        if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: the sensor roll gives {r['by']}, the engine has {e['margin']}")
+        idle = [n for (j, n), c in zip(JOBS, (E.SUITE, E.ECM, E.JAMMER)) if S[i, c] and not jobs & j]
+        if jobs & E.J_SUITE: lines.append(f"Sensor Suite {'cuts range penalties by ' + str(self.S[i, E.SENS_LV]) if r['ok'] else 'gives nothing'} this round.")
+        if jobs & E.J_ECM: lines.append(f"ECM {'gives -' + str(self.S[i, E.ECM]) + ' to any enemy whose sensor roll is lower' if r['ok'] else 'does nothing'} this round.")
+        if jobs & E.J_JAM: lines.append(f"The jammer {'takes ' + str(S[i, E.JAMMER] * self.G[E.G_JAM]) + ' from every enemy sensor roll this round' if e['dice'] + e['bonus'] + eased_by(-e['dis'], int(S[i, E.SENS_LV])) + e['lent'] >= 10 else 'does nothing this round'}.")
+        if jobs & E.J_DECOY:
+            if r["ok"]: self.ships[i]["decoy"] = 1
+            lines.append((f"A decoy flies beside the ship. An enemy whose sensor roll is made by less than {e['margin']} may shoot at it instead." if r["ok"] else "A decoy is launched, but it fools nobody.") + f" {e['decoys']} left.")
+        if any(S[j, E.STEALTH] and S[j, E.SIDE] != S[i, E.SIDE] and self.ships[j]["state"] == 0 for j in range(len(S))):
+            need = int(self.G[E.G_LOCK]); lines.append(f"The roll must be made by {need} to lock on to a stealth hull, and it {'does' if e['margin'] >= need else 'does not'}.")
+        if jobs: lines.append("Each job costs 5 REA." + (f" No REA is spent on the {' or the '.join(idle)}." if idle else ""))
         self.add(1, "sensors", i, f"{self.names[i]}'s sensor operator {'makes' if r['ok'] else 'fails'} the roll", [r], lines, "good" if r["ok"] else "bad")
 
     def on_nitro(self, e):
@@ -214,8 +228,9 @@ class Story:
             elif e["result"] == E.M_EVADED: lines.append(f"{t} evades {a} (its Defense {e['defense']} against {e['offense']}). It comes around again.")
             elif e["result"] == E.M_SPENT: lines.append(f"{a} runs out of fuel.")
             elif e["result"] == E.M_BLAST: lines.append("It never got a direct hit, but it was close enough for the blast to reach."); near = True
+            elif e["result"] == E.M_FOOLED: lines.append(f"{a} goes for {t}'s decoy and destroys it."); self.ships[e["target"]]["decoy"] = 0
             else: lines.append(f"The missile's Offense is {e['offense']} against Defense {e['defense']}, so it gets to 0 km."); bad = True
-            if e["result"] in (E.M_SPENT, E.M_BLAST, E.M_HIT): self.missiles.pop(e["slot"], None)
+            if e["result"] in (E.M_SPENT, E.M_BLAST, E.M_HIT, E.M_FOOLED): self.missiles.pop(e["slot"], None)
             elif m: m["d"] = e["distance"]
         head = f"{self.names[rows[0]['shooter']]}'s missile hits {self.names[rows[0]['target']]}" if bad else f"{self.names[rows[0]['shooter']]}'s missile runs out of fuel and explodes near {self.names[rows[0]['target']]}" if near else "Missiles in flight"
         self.add(2, "missile", None, head, lines=lines, tone="bad" if bad or near else "")
@@ -269,9 +284,24 @@ class Story:
         self.add(2, "overrun", None, f"{a} flies past {b}: {e['range'] * 100} km apart", lines=[f"The 1d6-1 roll is {e['dice']}, times 100 km.", "Both ships may fire before it leaves. A gun that fires now cannot fire again this round."])
 
     # ---- fire ----------------------------------------------------------------
+    def on_decoyed(self, e):
+        i = e["ship"]
+        if e["gone"]: self.ships[i]["decoy"] = 0
+        self.add(3, "decoyed", i, f"That shot was aimed at {self.names[i]}'s decoy" + (" and destroys it" if e["gone"] else ""),
+                 lines=[f"{self.gun(e['gun'])} could not tell them apart. Such a shot goes at the decoy {self.G[E.G_DECOY]}% of the time."], tone="good")
+
+    def on_softkill(self, e):
+        i = e["ship"]; soft = int(self.G[E.G_SOFT])
+        r = roll("ECM on a missile (Sensor operations)", e["dice"], [("Skill", e["bonus"]), ("Missile", soft), ("Disruption", -e["dis"]), ("Enemy jammer", -e["jam"])]
+                 + eased(soft - e["dis"] - e["jam"], e["eased"], int(self.S[i, E.SENS_LV])), 10 + e["need"])
+        if r["by"] != e["margin"] - e["need"]: self.problems.append(f"Round {self.round}: ECM on a missile gives {r['by']}, the engine has {e['margin'] - e['need']}")
+        if r["ok"]: self.missiles.pop(e["slot"], None)
+        self.add(3, "softkill", i, f"{self.names[i]}'s ECM {'blinds a missile' if r['ok'] else 'fails to blind a missile'}", [r],
+                 [f"The roll must be made by {e['need']}, the missile's targeting score. Each try costs 5 REA."], "good" if r["ok"] else "bad")
+
     def on_flare(self, e):
         i = e["ship"]
-        r = roll("Flare (Sensor operations)", e["dice"], [("Skill", e["bonus"]), ("Flare", int(self.G[E.G_FLARE])), ("Disruption", -e["dis"])] + eased(-e["dis"], e["eased"], int(self.S[i, E.SENS_LV])), 10 + e["need"])
+        r = roll("Flare (Sensor operations)", e["dice"], [("Skill", e["bonus"]), ("Flare", int(self.G[E.G_FLARE])), ("Disruption", -e["dis"]), ("Enemy jammer", -e["jam"])] + eased(-e["dis"] - e["jam"], e["eased"], int(self.S[i, E.SENS_LV])), 10 + e["need"])
         if r["by"] != e["margin"] - e["need"]: self.problems.append(f"Round {self.round}: a flare gives {r['by']}, the engine has {e['margin'] - e['need']}")
         if r["ok"]: self.missiles.pop(e["slot"], None)
         self.add(3, "flare", i, f"{self.names[i]}'s flare {'draws a missile away' if r['ok'] else 'fails to fool a missile'}", [r],
@@ -281,6 +311,7 @@ class Story:
         i = e["ship"]; w = e["gun"]
         why = {E.H_RECHARGE: f"recharging until round {e['value']}", E.H_RANGE: f"out of range at {ticks(e['value'])}, and it reaches {e['need']}",
                E.H_AMMO: "out of ammunition", E.H_TARGET: "it has no target", E.H_REA: "no REA left to fire", E.H_PASSED: "it already fired as the ships passed",
+               E.H_LOCK: f"no lock on the stealth hull, which takes a sensor roll made by {e['need']}",
                E.H_SAVE: f"the captain is saving it at {ticks(e['value'])}",
                E.H_POOR: f"the best shot is {e['value']:+d}, and {e['need']:+d} is the least worth taking"}[e["reason"]]
         self.add(3, "hold", i, f"{self.names[i]}, {self.gun(w)} holds fire: {why}", tone="quiet")
@@ -289,7 +320,7 @@ class Story:
         i, t, w = e["ship"], e["target"], e["gun"]; lv = int(self.W[w, E.W_GUN_LV])
         raw = e["range_mod"] + e["suite"] - e["dis"]
         r = roll("To hit", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"]), ("Sensor Suite", e["suite"]), ("Disruption", -e["dis"])]
-                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Aim", e["aim"]), ("Captain", e["lent"])])
+                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Stealth hull", e["hide"]), ("Aim", e["aim"]), ("Captain", e["lent"])])
         if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a shot's modifiers give {r['by']}, the engine has {e['margin']}")
         self.add(3, "shot", i, f"{self.names[i]}, {self.gun(w)} fires at {self.names[t]} and {'hits by ' + str(r['by']) if r['ok'] else 'misses by ' + str(-r['by'])}",
                  [r], [f"Range penalty is -1 per {self.W[w, E.W_KM]:,} km."], "good" if r["ok"] else "bad")

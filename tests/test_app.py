@@ -32,7 +32,7 @@ BATTLES = [([ship("The Last Minute")], [ship("Night Raid")]), ([ship("Easy Does 
 def test_steps_match_the_engine(a, b):
     S, W, G, names, guns, forced = A.arrays(a, b, {})
     S[0, E.SUITE] = 1; S[-1, E.ECM] = 2; S[0, E.FLYWHEEL] = 1       # bring in the electronics too
-    S[:, E.CAPT] = 4; S[:, E.CAPT_LV] = 2; S[0, E.ASST] = 4; S[0, E.ASST_LV] = 2; S[-1, E.SOLO] = 1; S[:, E.FLARES] = 2; W[0, E.W_AMMO] = 1
+    S[:, E.CAPT] = 4; S[:, E.CAPT_LV] = 2; S[0, E.ASST] = 4; S[0, E.ASST_LV] = 2; S[-1, E.SOLO] = 1; S[:, E.FLARES] = 2; S[:, E.DECOYS] = 3; S[0, E.JAMMER] = 2; S[-1, E.STEALTH] = 1; W[0, E.W_AMMO] = 1
     plans = random_plans(S, W, G, forced); results = collections.Counter()
     for f in range(100):
         t = story.Story(S, W, G, names, guns).tell(9 + f, plans[f % len(plans)])
