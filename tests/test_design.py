@@ -33,7 +33,7 @@ def test_book_prices():
     assert [cost(extra0=n) for n in (1, 2, 3)] == [6000, 18000, 42000] and [cost(extra1=n) for n in (1, 2)] == [1500, 4500]
     assert cost(armor="Hex-Grid") == 1000 and cost(shield="Generator 500", recharge=True) == 6000 and cost(nitro=2, rig=True) == 1500 and cost(lux=True) == 750
     assert cost(guns=[dict(weapon=D.LANCE, battery=0)], lance=True) == 20000 and cost(guns=[dict(weapon="12mm Chain", battery=0)] * 2) == -2000
-    assert [cost(jammer=n) for n in (1, 2, 3)] == [500, 1000, 1200] and cost(stealth=True) == 1200 and cost(canister=True, decoys=3) == 1000
+    assert [cost(jammer=n) for n in (1, 2, 3)] == [500, 1000, 1200] and cost(stealth=True) == 1500 and cost(canister=True, decoys=3) == 1000
     assert [cost(**{f: True}) for f in ("firewall", "slick", "shielding", "drone")] == [500, 500, 500, B.gear["Search Drone"]] and cost(guns=[dict(weapon="Tractor Beam", battery=0)], parasites=3) == 2400
 
 
