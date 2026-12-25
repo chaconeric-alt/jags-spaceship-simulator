@@ -7,7 +7,7 @@ import io, os, shutil, subprocess, sys, urllib.request, zipfile
 PYTHON = "3.13.5"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "dist", "JAGS Combat Viewer")
-APP = ("app.py", "engine.py", "sheets.py", "simulate.py", "story.py", "tactics.py", "Ships and Battle Setup.xlsx")
+APP = ("app.py", "design.py", "engine.py", "shared.py", "sheets.py", "simulate.py", "story.py", "tactics.py", "Ships and Battle Setup.xlsx")
 
 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(os.path.join(OUT, "app"))
 with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/python/{PYTHON}/python.{PYTHON}.nupkg") as r: raw = r.read()

@@ -18,7 +18,7 @@ async function api(path, body, raw) {
   catch { throw new Error("The app is not answering. Check that its window is still open, then try again."); }
   const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
 }
-function notice(t) { $("#notice").textContent = t; $("#notice").hidden = !t; clearTimeout(noteTimer); if (t) noteTimer = setTimeout(() => notice(""), 12000); }
+function notice(t, good) { $("#notice").classList.toggle("good", !!good); $("#notice").textContent = t; $("#notice").hidden = !t; clearTimeout(noteTimer); if (t) noteTimer = setTimeout(() => notice(""), 12000); }
 const guard = f => async (...a) => { try { notice(""); await f(...a); } catch (e) { busy(); notice(e.message); } };
 function busy(head, text, part) { $("#busy").hidden = !head; if (head) { $("#busyhead").textContent = head; $("#busytext").textContent = text; $("#busybar").style.width = 100 * part + "%"; } }
 function screen(name) {
@@ -40,7 +40,9 @@ function statBlock(s) {
     h("div.wide", null, h("table", null, h("tr", null, ["Weapon", "Damage", "Shots", "Km per −1", "To hit"].map((t, i) => h(i ? "th.n" : "th", null, t))),
       s.guns.map(g => h("tr", null, h("td", null, gunText(g) + (g.battery ? `, battery ${g.battery}` : "") + (g.recharge ? `, ${g.recharge} to recharge` : "") + (g.shots ? `, ${g.shots} shot${g.shots === 1 ? "" : "s"} a battle` : "")), h("td.n", null, g.launcher ? "by missile" : `${fmt(g.damage)} ${g.type}`), h("td.n", null, g.rof), h("td.n", null, g.launcher ? "–" : fmt(g.km)), h("td.n", null, g.launcher ? "–" : signed(g.bonus)))))),
     s.gear.length ? h("p.muted", null, "Equipment: " + s.gear.join(", ")) : null, s.notes ? h("p.muted", null, s.notes) : null,
-    s.problems.length ? h("p.warn", null, "Rules check: " + s.problems.join("; ") + ".") : null];
+    s.problems.length ? h("p.warn", null, "Rules check: " + s.problems.join("; ") + ".") : null,
+    s.local ? h("p.warn", null, "This design is on this computer only. Open it and save it again to put it in the shared list.") : null,
+    h("div.pick", null, h("button", { type: "button", onclick: () => Designer.open(s.name) }, s.design ? "Open in the designer" : "Design a ship from this one"))];
 }
 function drawShips() {
   const q = $("#find").value.toLowerCase();
@@ -91,16 +93,19 @@ function drawSides() {
 }
 function label() { const n = +$("#fights").value, many = mode === "spread" ? sides.b.length : 1; $("#go").textContent = many > 1 ? `Run ${fmt(n)} ${n === 1 ? "fight" : "fights"} against each` : n === 1 ? "Run the fight" : `Run ${fmt(n)} fights`; $("#go").disabled = !sides.a.length || !sides.b.length; }
 
+async function fightOut(ask) {                     /* runs a job to its end, showing how far it is */
+  let job = await api("/api/run", ask);
+  while (job.state === "waiting" || job.state === "running") {
+    const ready = data.ready || (data.ready = (await api("/api/status")).ready), k = job.results.length;
+    busy(ready ? (job.total > 1 ? `Battle ${k + 1} of ${job.total}` : "Working out tactics") : "Getting the engine ready", ready ? `Captains try plans against each other, then the fights are run. A new match-up takes about 2 to 30 seconds. ${Math.round(job.elapsed || 0)} s so far.` : "This happens once when the app starts, and takes longest the first time it is used on a computer.", (k + .1) / job.total);
+    await new Promise(r => setTimeout(r, 300)); job = await api("/api/job/" + job.id);
+  }
+  busy(); if (job.state === "failed") throw new Error(job.error); return job;
+}
 const start = guard(async e => {
   e.preventDefault();
   const clean = l => l.map(({ open, ...x }) => x);
-  let job = await api("/api/run", { mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked });
-  while (job.state === "waiting" || job.state === "running") {
-    const ready = data.ready || (data.ready = (await api("/api/status")).ready), k = job.results.length;
-    busy(ready ? (job.total > 1 ? `Opponent ${k + 1} of ${job.total}` : "Working out tactics") : "Getting the engine ready", ready ? `Captains try plans against each other, then the fights are run. A new match-up takes about 2 to 30 seconds. ${Math.round(job.elapsed || 0)} s so far.` : "This happens once when the app starts, and takes longest the first time it is used on a computer.", (k + .1) / job.total);
-    await new Promise(r => setTimeout(r, 300)); job = await api("/api/job/" + job.id);
-  }
-  busy(); if (job.state === "failed") throw new Error(job.error);
+  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked });
   run = job; shown = 0; drawResults(); $("[data-screen=results]").disabled = false; screen("results");
   if (job.fights === 1 && job.total === 1) await watch({ fight: 0 });
 });
@@ -126,7 +131,7 @@ function histogram(r) {
 const nameA = () => run.results[0].ships.filter(s => s.side === 0).map(s => s.name).join(" and ");
 function drawResults() {
   const box = $("#results"), r = run.results[shown], s = shares(r), moe = 1.96 * Math.sqrt(Math.max(s.a * (1 - s.a), s.b * (1 - s.b)) / r.n), kids = [];
-  if (run.total > 1) kids.push(h("div.panel", null, h("h2", null, `${nameA()} against each opponent`), h("div.wide", null, h("table", null,
+  if (run.total > 1 && !run.rows) kids.push(h("div.panel", null, h("h2", null, `${nameA()} against each opponent`), h("div.wide", null, h("table", null,
     h("tr", null, h("th", null, "Opponent"), h("th", null, "Share of fights"), h("th.n", null, "A wins"), h("th.n", null, "Opponent wins"), h("th.n", null, "No winner"), h("th.n", null, "Average rounds"), h("th")),
     run.results.map((x, i) => { const q = shares(x); return h("tr" + (i === shown ? ".on" : ""), null, h("td", null, x.foe), h("td", null, winBar(x, true)), h("td.n", null, pct(q.a)), h("td.n", null, pct(q.b)), h("td.n", null, pct(q.d)), h("td.n", null, x.rounds.toFixed(1)), h("td", null, h("button", { onclick: () => { shown = i; drawResults(); } }, "Details"))); }))),
     h("div.key", null, h("span", null, h("i.fa"), "Side A"), h("span", null, h("i.fn"), "No winner"), h("span", null, h("i.fb"), "Opponent"))));
@@ -222,8 +227,9 @@ function drawLine(s) {
 
 /* ---------- wiring ---------- */
 function take(d) {
-  data = d; $("#book").textContent = d.book; $("#reset").hidden = !d.own;
-  for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides();
+  data = d; $("#reset").hidden = !d.own; $("#refresh").hidden = !(d.shared && d.shared.direct);
+  $("#book").textContent = d.book + (d.shared && d.shared.when ? `, ${new Date(1000 * d.shared.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "");
+  for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);
 }
 for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => screen(b.dataset.screen));
 for (const r of document.querySelectorAll("[name=mode]")) r.addEventListener("change", () => { mode = r.value; drawSides(); });
@@ -236,4 +242,10 @@ document.addEventListener("keydown", e => {
   const act = { ArrowRight: () => e.shiftKey ? jump("r", 1) : show(at + 1), ArrowLeft: () => e.shiftKey ? jump("r", -1) : show(at - 1), Home: () => show(0), End: () => show(fight.steps.length - 1), " ": play }[e.key];
   if (act) { e.preventDefault(); if (e.key !== " ") stop(); act(); }
 });
-guard(async () => { const d = await api("/api/data"); $("#start").value = d.start; take(d); })();
+$("#refresh").addEventListener("click", guard(async () => { busy("Getting the latest ships", "Google can take up to half a minute to answer.", .3); take(await api("/api/refresh", {})); busy(); notice("The ships are up to date.", true); }));
+$("#share").addEventListener("click", () => sharing());
+/* starts once every script is loaded */
+document.addEventListener("DOMContentLoaded", guard(async () => {
+  const d = await api("/api/data"); $("#start").value = d.start; take(d);
+  if (d.shared && d.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
+}));

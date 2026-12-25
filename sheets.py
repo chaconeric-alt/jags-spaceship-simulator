@@ -45,7 +45,9 @@ class Book:
         self.shields = {r["Shield"]: (num(r["Price#2"]), num(r["Power Field"])) for r in gear if r.get("Shield")}
         self.ecm = {num(r["ECM level"]): num(r["Price#3"]) for r in gear if r.get("ECM level") is not None}
         self.gear = {r["Other equipment"]: num(r["Price#4"]) for r in gear if r.get("Other equipment")}
-        self.plus_one = next(num(r["Total price"]) for r in gear if r.get("Points added to one limit") == 1)
+        self.points = {num(r["Points added to one limit"]): num(r["Total price"]) for r in gear if r.get("Points added to one limit") is not None}
+        self.plus_one = self.points[1]
+        self.hard_point = tuple(self.gear.get(f"Extra hardpoint, battery {k}", HARD_POINT[k]) for k in (0, 1))
         self.opponents = [r for r in table(wb["Standard Opponents"], 1) if r.get("Ship")] if "Standard Opponents" in wb else []
         for n, s in self.ships.items():
             if s.get("DP") is None:
@@ -105,20 +107,23 @@ class Book:
                 num(w["To-hit bonus"]), num(w.get("Rounds to recharge")), battery, 0,
                 int(bool(re.search(r"laser|ion|plasma|rail cannon \(cap", name.lower())))]
 
-    def problems(self, name):
+    def problems(self, name, s=None):
         """What the rules would not allow about how a ship is fitted out."""
-        s = self.ships[name]; hull = self.hulls.get(s["Hull"], {}); found = []
+        s = s or self.ships[name]; hull = self.hulls.get(s["Hull"], {}); found = []
         slots = [(s.get(f"Weapon {k}"), "" if k == 1 else f"#{k}") for k in range(1, 5)]
         guns = [(w, num(s.get("Qty" + x), 1), num(s.get("Battery" + x))) for w, x in slots if w in self.weapons]
         extra = num(s.get("Extra hardpoints (battery 0)")) + num(s.get("Extra hardpoints (battery 1)"))
         have = num(hull.get("Hardpoints")) + extra
-        need = sum(q * num(self.weapons[w].get("Hardpoints"), HARDPOINTS.get(w, 1)) for w, q, _ in guns)
+        each = [(b, q * num(self.weapons[w].get("Hardpoints"), HARDPOINTS.get(w, 1))) for w, q, b in guns]
+        need = sum(n for _, n in each); front = sum(n for b, n in each if b == 0); room = have - num(s.get("Extra hardpoints (battery 1)"))
         if hull and need > have: found.append(f"its weapons need {need} hardpoints and it has {have}")
+        elif hull and front > room: found.append(f"its battery 0 weapons need {front} hardpoints and only {room} can be used for battery 0")
         for w, q, b in guns:
             if w == "Lureax Laser Lance" and any(b == c and v != w for v, _, c in guns) and not self.lance_paid(s):
                 found.append("the Laser Lance must have a battery of its own, unless its full $20,000 price is paid")
             if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
+        if s.get("Shield Recharge") == "Yes" and not num(s.get("Power Field")): found.append("the Shield Recharge Module needs a shield generator")
         return found
 
     @staticmethod

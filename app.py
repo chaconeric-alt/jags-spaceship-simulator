@@ -3,23 +3,21 @@
   python app.py            starts it and opens the browser
   python app.py --no-browser --port 8010
 """
-import argparse, collections, io, json, os, queue, random, sys, threading, time, traceback, webbrowser
+import argparse, collections, io, json, os, queue, random, shutil, sys, threading, time, traceback, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 import numpy as np
-import engine as E, sheets, story, tactics as T
+import design as D, engine as E, shared, sheets, story, tactics as T
+from design import Problem
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIPPED = os.path.join(HERE, "Ships and Battle Setup.xlsx")
-OWN = os.path.join(HERE, "My ships.xlsx")          # a sheet loaded from the app is kept here
+OWN = os.path.join(HERE, "My ships.xlsx")          # the ships in use, when they are not just the ones above
+SETTINGS = os.path.join(HERE, "My settings.json")  # the link to a shared list; it stays on this computer
 MAX_SHIPS, MAX_FIGHTS = 12, 200_000
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".gs": "text/plain"}
 GOALS = {"cripple": E.CRIPPLE, "run": E.CRIPPLE_OR_RUN, "escape": E.ESCAPE, "board": E.BOARD}
 num = sheets.num
-
-
-class Problem(Exception):
-    """Something the person can fix. The message is shown as it is."""
 
 
 def whole(v, low, high, what):
@@ -34,32 +32,36 @@ class App:
         self.lock = threading.Lock()
         self.jobs = collections.OrderedDict(); self.fights = {}; self.todo = queue.Queue(); self.known = collections.OrderedDict()
         self.ready = False; self.serial = 0
-        self.book_name = "Ships and Battle Setup.xlsx"
+        self.changing = threading.RLock()                 # one change to the ship list at a time
+        self.shipped = self.book = sheets.Book(SHIPPED)
         try:
-            self.book = sheets.Book(OWN) if os.path.exists(OWN) else sheets.Book(SHIPPED)
-            if os.path.exists(OWN): self.book_name = "My ships.xlsx"
-        except (Exception, SystemExit):
-            print('"My ships.xlsx" could not be read, so the ships that came with the app are in use.')
-            self.book = sheets.Book(SHIPPED)
+            with open(SETTINGS, encoding="utf-8") as f: self.settings = json.load(f)
+        except (OSError, ValueError): self.settings = {}
+        try:
+            if os.path.exists(OWN): self.book = sheets.Book(OWN)
+        except (Exception, SystemExit): print('"My ships.xlsx" could not be read, so the ships that came with the app are in use.')
 
     # ---- the ship list ---------------------------------------------------------
+    def card(self, name, s):
+        """What the page shows for one ship."""
+        b = self.book
+        guns = []
+        for k in range(1, 5):
+            x = "" if k == 1 else f"#{k}"; w = s.get(f"Weapon {k}")
+            if not w or w not in b.weapons: continue
+            q = b.weapons[w]
+            guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
+                             km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher"))
+        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor") if s.get(g) == "Yes"]
+        if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
+        if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
+        if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
+        return dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
+                          dr=num(s["Armor DR"]), pen=num(s["PEN Def"]), move=num(s["Move limit"]), off=num(s["Off limit"]), dfn=num(s["Def limit"]), missiles=num(s["Missiles carried"]),
+                          rockets=num(s["Rockets carried"]), guns=guns, gear=gear, notes=s.get("Notes") or "", problems=b.problems(name, s), wound=num(s["Minor wound at"]), design=D.is_design(s), local=self.local(name, s))
+
     def data(self):
-        b = self.book; ships = []
-        for name, s in b.ships.items():
-            guns = []
-            for k in range(1, 5):
-                x = "" if k == 1 else f"#{k}"; w = s.get(f"Weapon {k}")
-                if not w or w not in b.weapons: continue
-                q = b.weapons[w]
-                guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
-                                 km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher"))
-            gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor") if s.get(g) == "Yes"]
-            if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
-            if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
-            if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
-            ships.append(dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
-                              dr=num(s["Armor DR"]), pen=num(s["PEN Def"]), move=num(s["Move limit"]), off=num(s["Off limit"]), dfn=num(s["Def limit"]), missiles=num(s["Missiles carried"]),
-                              rockets=num(s["Rockets carried"]), guns=guns, gear=gear, notes=s.get("Notes") or "", problems=b.problems(name)))
+        b = self.book; ships = [self.card(n, s) for n, s in b.ships.items()]
         crews = []
         for name, c in b.crews.items():
             one = lambda who, d=None: dict(bonus=num(c.get(who + " bonus")), level=num(c.get(who + " level")), rea=num(c.get(who + " REA"), 12), init=num(c.get(who + " initiative"), 2))
@@ -68,20 +70,138 @@ class App:
             crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=one("Sensor Ops"), gunners=each,
                               captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
-        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), book=self.book_name, own=self.book_name != "Ships and Battle Setup.xlsx",
-                    version=E.VERSION, ready=self.ready)
+        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
 
-    def load(self, raw):
+    def parts(self):
+        """Everything a ship can be built from, with its price."""
+        b = self.book; price = lambda v: None if v in (None, "") else num(v)
+        return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
+                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"])) for n, h in b.hulls.items()],
+                    armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
+                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], points=b.points, hard=b.hard_point,
+                    weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
+                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
+                    gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items()}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
+
+    def source(self):
+        """Where the ships come from, for the top of the page."""
+        link = self.settings.get("link"); plain = lambda b: {n: s for n, s in b.ships.items() if not D.is_design(s)}
+        own = not link and (plain(self.book) != plain(self.shipped) or self.book.weapons != self.shipped.weapons)
+        s = link and dict(link=link, saves=shared.kind(link) == "app", direct=self.settings.get("direct", True), sheet=self.settings.get("sheet") or "", when=self.settings.get("when"),
+                          download=shared.export(self.settings["sheet"]) if self.settings.get("sheet") else "")
+        return dict(book="Shared Google Sheet" if link else "My ships.xlsx" if own else "Ships that came with the viewer" + (", and your designs" if any(map(D.is_design, self.book.ships.values())) else ""), own=own, shared=s or None)
+
+    def local(self, name, s):
+        """A design that is on this computer but not in the shared list."""
+        return bool(self.settings.get("link")) and D.is_design(s) and name not in self.settings.get("names", [])
+
+    def raw(self):
+        with open(OWN if os.path.exists(OWN) else SHIPPED, "rb") as f: return f.read()
+
+    def keep(self, path, raw):
+        try:
+            with open(path + ".new", "wb") as f: f.write(raw)
+            os.replace(path + ".new", path)
+        except OSError: raise Problem(f"{os.path.basename(path)} could not be written. If it is open in another program, close it there and try again.")
+
+    def remember(self, **what):
+        new = {k: v for k, v in {**self.settings, **what}.items() if v is not None}; self.keep(SETTINGS, json.dumps(new, indent=1).encode()); self.settings = new
+
+    def install(self, raw, names=None, **what):
+        """Puts a spreadsheet to use. Designs that exist only on this computer are carried over to it. `names` are the ships in the shared list."""
         try: book = sheets.Book(io.BytesIO(raw))
         except SystemExit as e: raise Problem(str(e))
         except Exception: raise Problem("That file is not a copy of the ships spreadsheet. In Google Sheets choose File > Download > Microsoft Excel (.xlsx).")
-        with open(OWN, "wb") as f: f.write(raw)
-        self.book, self.book_name = book, "My ships.xlsx"
+        was = self.settings.get("names", []); lost = []; names = list(book.ships) if names else None
+        for n, s in self.book.ships.items():
+            if not D.is_design(s) or n in book.ships or n in was: continue
+            try: raw = D.write(raw, n, D.row(book, D.clean(book, D.from_ship(self.book, n))))
+            except (Problem, KeyError): lost.append(n)
+        if lost: raise Problem(f"Your design {lost[0]} uses parts that spreadsheet does not have, so nothing was changed. Delete the design first if you no longer need it.")
+        book = sheets.Book(io.BytesIO(raw)); self.keep(OWN, raw); self.book = book; self.remember(names=names, **what)
+
+    def load(self, raw):
+        with self.changing: self.install(raw, bool(self.settings.get("link")), **(dict(when=time.time()) if self.settings.get("link") else {}))
 
     def reset(self):
-        """Back to the ships that came with the app. The loaded sheet is kept under another name."""
-        self.book = sheets.Book(SHIPPED); self.book_name = "Ships and Battle Setup.xlsx"
-        if os.path.exists(OWN): os.replace(OWN, os.path.join(HERE, "My ships (not in use).xlsx"))
+        """Back to the ships that came with the app, with any designs made here. The loaded sheet is kept under another name."""
+        with self.changing:
+            if os.path.exists(OWN): shutil.copy(OWN, os.path.join(HERE, "My ships (not in use).xlsx"))
+            with open(SHIPPED, "rb") as f: self.install(f.read())
+
+    # ---- the shared list -----------------------------------------------------------
+    def connect(self, link):
+        """Follows a shared list from now on, or stops with an empty link."""
+        with self.changing:
+            link = (link or "").strip()
+            if not link:
+                self.remember(link=None, names=None, sheet=None, when=None, direct=None); return "The viewer no longer follows the shared list. The ships it had stay here."
+            if shared.kind(link) == "app": raw, sheet = shared.ask(link)
+            else: raw, sheet = shared.download(link), link
+            if raw: self.install(raw, True, link=link, sheet=sheet, direct=True, when=time.time()); return ""
+            self.remember(link=link, sheet=sheet, direct=False, names=[], when=None)
+            return "That sheet is private, so the viewer cannot read it by itself. Use “Download the latest”, then load the file."
+
+    def refresh(self):
+        with self.changing:
+            link = self.settings.get("link")
+            if not link: raise Problem("The viewer is not following a shared list.")
+            if shared.kind(link) == "app": raw, sheet = shared.ask(link)
+            else: raw, sheet = shared.download(link), link
+            if not raw: self.remember(direct=False); raise Problem("The sheet is private, so the viewer cannot read it by itself. Use “Download the latest”, then load the file.")
+            self.install(raw, True, sheet=sheet, direct=True, when=time.time())
+
+    # ---- designs ---------------------------------------------------------------------
+    def design(self, q):
+        """A design worked out: statistics, price, and what sets it apart from the ship it is compared with."""
+        b = self.book
+        if q.get("copy") is not None:
+            if q["copy"] not in b.ships: raise Problem("That ship is no longer in the list.")
+            d = D.from_ship(b, q["copy"])
+            if not D.is_design(b.ships[q["copy"]]): d["source"] = d["name"]; d["name"] = ""; d["notes"] = ""
+            elif not d["source"]: d["source"] = ""
+        else: d = D.clean(b, q.get("design"))
+        s = D.row(b, d); base = q.get("base") if q.get("base") in b.ships else d["source"] or None; items = [dict(text=t if n == 1 else f"{n}x {t}", cost=c) for t, n, c in D.lines(b, d).values()]
+        return dict(design=d, ship=self.card(d["name"], s), items=items, hints=D.hints(b, d), base=base, was=self.card(base, b.ships[base]) if base else None, changes=D.changes(b, D.from_ship(b, base), d) if base else [], paste=D.to_paste(self.raw(), s))
+
+    def save_design(self, q):
+        """Adds a design to the list, or replaces the one it was opened from. Goes to the shared list when there is one."""
+        with self.changing:
+            b = self.book; d = D.clean(b, q.get("design")); name = d["name"]
+            if not 1 <= len(name) <= 60: raise Problem("Give the ship a name of up to 60 letters.")
+            if name[0] in "=+-@'": raise Problem("Start the ship's name with a letter or a number.")
+            old = next((n for n in b.ships if n.lower() == name.lower()), None)
+            if old and old != q.get("replaces"): raise Problem(f"There is already a ship called {old}. Give this one another name.")
+            if old and not D.is_design(b.ships[old]): raise Problem(f"{old} came with the list, so it stays as it is. Give your version another name.")
+            if old and old != name: raise Problem(f"To change capital letters in {old}, delete it and save it again.")
+            s = D.row(b, d); note = ""; link = self.settings.get("link")
+            if link and shared.kind(link) == "app":
+                try:
+                    raw, sheet = shared.ask(link, dict(action="save", name=name, values=D.inputs(s), replace=name in self.settings.get("names", [])))
+                    self.install(raw, True, sheet=sheet, when=time.time()); got = self.book.ships.get(name)
+                    if not got: raise Problem("The shared list answered but the ship is not in it. Get the latest ships and look again.")
+                    if num(got["Total price"]) != num(s["Total price"]): note = f"Saved. The shared sheet works its price out as ${num(got['Total price']):,}, not ${num(s['Total price']):,}, so its prices may have changed."
+                    return note or f"{name} is in the shared list."
+                except shared.Unreachable as e: note = f"{name} is saved on this computer only. {e} Save it again later to share it."
+            self.keep_row(name, s)
+            return note or (f"{name} is in your list." if not link else f"{name} is saved on this computer. To share it, paste its row into the Google Sheet.")
+
+    def keep_row(self, name, s):
+        raw = D.write(self.raw(), name, s); book = sheets.Book(io.BytesIO(raw)); got = book.ships.get(name)
+        if s is None: right = got is None
+        else: right = got is not None and all(got.get(k) == v or abs(num(got.get(k)) - num(v)) <= 1 for k, v in s.items() if v not in (None, "") and k in got)
+        if not right: raise Problem("The spreadsheet did not take the change, so nothing was saved. Load a newer copy of it and try again.")
+        self.keep(OWN, raw); self.book = book
+
+    def delete_design(self, name):
+        with self.changing:
+            if name not in self.book.ships: return
+            if not D.is_design(self.book.ships[name]): raise Problem("Only ships designed in the viewer can be deleted here.")
+            link = self.settings.get("link")
+            if name in self.settings.get("names", []) and link:
+                if shared.kind(link) != "app": raise Problem("This ship is in the shared Google Sheet. Clear its row there, then get the latest ships.")
+                raw, sheet = shared.ask(link, dict(action="delete", name=name)); self.install(raw, True, sheet=sheet, when=time.time())
+            else: self.keep_row(name, None)
 
     # ---- setting up a battle ------------------------------------------------------
     def arrays(self, a, b, ask):
@@ -89,7 +209,10 @@ class App:
         S, W, names, guns, forced = [], [], [], [], {}
         for g, q in enumerate(a + b):
             side = int(g >= len(a)); name = q.get("ship")
-            if name not in self.book.ships: raise Problem(f'There is no ship called "{name}" in the list.')
+            made = D.row(self.book, D.clean(self.book, q["design"])) if q.get("design") else None      # a design need not be saved to fight
+            base = name
+            if made: name = made["Ship"] or "New design"; base = next(iter(self.book.ships))
+            elif name not in self.book.ships: raise Problem(f'There is no ship called "{name}" in the list.')
             crew = q.get("crew") or {}; change = {}
             def skill(who, key, extra=()):
                 c = crew.get(key) or {}
@@ -114,12 +237,12 @@ class App:
             if not aboard: f[E.P_ENG] = E.E_NONE; f[E.P_FIX] = E.NEVER
             forced[g] = f; goal = GOALS.get(q.get("goal") or "cripple", E.CRIPPLE)
             count = whole(q.get("count", 1), 1, MAX_SHIPS, "The number of ships")
-            again = sum(z.get("ship") == name for z in a + b) > 1
+            again = sum((z.get("design") or {}).get("name") == name if z.get("design") else z.get("ship") == name for z in a + b) > 1
             for k in range(count):
-                row, gs = self.book.ship(name, next(iter(self.book.crews)), side, g, goal, len(S), None, change)
+                row, gs = self.book.ship(base, next(iter(self.book.crews)), side, g, goal, len(S), made, change)
                 S.append(row); W += gs
                 names.append(name + (f" {k + 1}" if count > 1 else "") + (f" ({'AB'[side]})" if again else ""))
-            guns += self.book.gun_names(name) * count
+            guns += self.book.gun_names(base, made) * count
         if len(S) > MAX_SHIPS: raise Problem(f"A battle can have up to {MAX_SHIPS} ships.")
         for k in range(len(names)):                 # the same ship twice on one side still needs two names
             if names.count(names[k]) > 1:
@@ -132,19 +255,33 @@ class App:
 
     def ask(self, q):
         """Checks a request, then queues it. Returns the job's number."""
-        a, b = q.get("a") or [], q.get("b") or []
+        a, b = q.get("a") or [], q.get("b") or []; rows = None
+        if q.get("mode") == "compare": a, b, rows, pairs = self.compare(q)
         if not a or not b: raise Problem("Pick at least one ship for each side.")
         n = whole(q.get("fights", 1), 1, MAX_FIGHTS, "The number of fights")
         seed = q.get("seed"); seed = random.randrange(1, 1_000_000) if seed in (None, "") else whole(seed, 0, 2_000_000_000, "The random seed")
-        pairs = [(a, [x]) for x in b] if q.get("mode") == "spread" else [(a, b)]
+        if not rows: pairs = [(a, [x]) for x in b] if q.get("mode") == "spread" else [(a, b)]
         ready = [self.arrays(x, y, q) for x, y in pairs]
         with self.lock:
-            self.serial += 1; job = dict(id=self.serial, state="waiting", results=[], total=len(pairs), mode=q.get("mode"), fights=n, seed=seed, began=time.time(), error=None)
+            self.serial += 1; job = dict(id=self.serial, state="waiting", results=[], total=len(pairs), mode=q.get("mode"), fights=n, seed=seed, began=time.time(), error=None, rows=rows)
             self.jobs[self.serial] = job
             while len(self.jobs) > 20: old, _ = self.jobs.popitem(last=False); self.fights.pop(old, None)
             self.fights[job["id"]] = []
         self.todo.put((job, ready, [y for _, y in pairs], n, seed, bool(q.get("adaptive", True))))
         return job
+
+    def compare(self, q):
+        """A design and the ship it came from against the same opponents. Each row holds the numbers of its two battles."""
+        crew = q.get("crew"); one = lambda **k: dict(dict(crew=crew, goal="cripple"), **k); base = q.get("base"); foes = q.get("against") or []
+        if base is not None and base not in self.book.ships: raise Problem("Pick a ship to compare with.")
+        if len(foes) > 20: raise Problem("Pick up to 20 opponents.")
+        d = D.clean(self.book, q.get("design")); mine = [one(ship=d["name"], design=d)]; rows, pairs = [], []
+        for foe in foes:
+            them = [one(ship=foe.get("ship"), count=foe.get("count", 1))]; row = dict(foe=foe.get("name") or foe.get("ship"), before=None, even=False)
+            if base and foe.get("ship") == base and foe.get("count", 1) == 1: row["even"] = True      # the original against itself wins half
+            elif base: row["before"] = len(pairs); pairs.append(([one(ship=base)], them))
+            row["after"] = len(pairs); pairs.append((mine, them)); rows.append(row)
+        return mine, [f for _, f in pairs], rows, pairs
 
     # ---- the one worker that runs battles ---------------------------------------------
     def work(self):
@@ -247,6 +384,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/sheet": self.app.load(raw); return self.send(200, self.app.data())
             if self.path == "/api/reset": self.app.reset(); return self.send(200, self.app.data())
             q = json.loads(raw or b"{}")
+            if self.path == "/api/connect": note = self.app.connect(q.get("link")); return self.send(200, dict(self.app.data(), note=note))
+            if self.path == "/api/refresh": self.app.refresh(); return self.send(200, self.app.data())
+            if self.path == "/api/design": return self.send(200, self.app.design(q))
+            if self.path == "/api/design/save": note = self.app.save_design(q); return self.send(200, dict(self.app.data(), note=note))
+            if self.path == "/api/design/delete": self.app.delete_design(q.get("name")); return self.send(200, self.app.data())
             if self.path == "/api/run": return self.send(200, self.app.ask(q))
             if self.path == "/api/replay": return self.send(200, self.app.replay(q))
             self.send(404, dict(error="Not found."))

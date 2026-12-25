@@ -12,14 +12,16 @@
   <h1>JAGS Combat Viewer</h1>
   <nav aria-label="Screens">
     <button data-screen="setup" aria-current="page">Set up</button>
+    <button data-screen="design">Design a ship</button>
     <button data-screen="results" disabled>Results</button>
     <button data-screen="watch" disabled>Watch a fight</button>
   </nav>
-  <div class="sheet"><span id="book"></span>
+  <div class="sheet"><span id="book"></span> <button id="refresh" class="plain" hidden>Get the latest ships</button><button id="share" class="plain">Shared list</button>
     <button id="load" class="plain">Load a ships spreadsheet</button><button id="reset" class="plain" hidden>Use the original ships</button>
     <input type="file" id="file" accept=".xlsx" hidden></div>
 </header>
 <div id="notice" role="alert" hidden></div>
+<dialog id="sharing"></dialog>
 <main>
   <section id="setup" class="screen">
     <aside>
@@ -45,11 +47,13 @@
       <button class="go" id="go">Run the fight</button>
     </form>
   </section>
+  <section id="design" class="screen" hidden></section>
   <section id="results" class="screen" hidden></section>
   <section id="watch" class="screen" hidden></section>
 </main>
 <div id="busy" hidden><div role="status"><b id="busyhead"></b><p id="busytext"></p><div class="bar"><i id="busybar"></i></div></div></div>
 <div id="tip" hidden></div>
-<script src="app.js"></script>
+<script src="app.js" defer></script>
+<script src="design.js" defer></script>
 </body>
 </html>

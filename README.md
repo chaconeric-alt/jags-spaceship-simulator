@@ -23,9 +23,22 @@ The viewer opens in your web browser but runs only on your computer. Keep the sm
 
 Captains work out their own tactics unless you give orders. Each side tries plans against the other until neither gains by switching. That is the best the search found, not proof that nothing better exists, and differences under about 2 points are noise.
 
-## Your own ships
+## Design a ship
 
-The ships come from `Ships and Battle Setup.xlsx`. Open a copy in Google Sheets or Excel, add a row to the Ships tab, and save it as .xlsx. Then use "Load a ships spreadsheet" at the top of the viewer. The sheet's formulas work out the statistics, so save it from a program that calculates them.
+![Designing a ship](docs/design.png)
+
+1. Open **Design a ship** and copy a ship from the list, or start from a bare hull.
+2. Click a part of the outline to change it: weaponry, engines, armor, shield, equipment or the hull itself. Prices follow the components book, and the Changes box lists what is different from the original and what each difference costs.
+3. **Run the test** fights the design against the original, any other ship, or every standard opponent, and shows how the chance of winning changed. Change one thing at a time to see what that thing is worth.
+4. **Save to the list** adds the ship to the list and to a row of the ships spreadsheet. Ships that came with the list stay as they are; save your version under another name.
+
+## Share ships with a group
+
+A group can keep its ships in one Google Sheet. The sheet's owner sets this up once: open **Shared list** at the top of the viewer and follow "For the sheet's owner", which adds a [small script](ui/google-sheet.gs) to the sheet and gives a link ending in /exec. Everyone pastes that link under **Shared list** once. From then on the viewer gets the latest ships when it starts, and saved designs go to the sheet for everybody. Anyone with the link can read that sheet and add designs, so share it like a password. The script cannot reach other files, and it leaves rows not made in the viewer alone.
+
+Without the script, "Copy this ship into a spreadsheet by hand" on the design screen gives a row to paste into the Ships tab. To bring a sheet's ships into the viewer, download it as .xlsx and use **Load a ships spreadsheet**.
+
+The viewer keeps your ships in `My ships.xlsx`, inside its `app` folder on Windows. When you move to a new version, load that file into it.
 
 ## Longer studies
 
@@ -45,4 +58,4 @@ Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a t
 
 ## Files
 
-`engine.py` has the combat rules, `tactics.py` the search for tactics, `story.py` turns a fight into steps, `sheets.py` reads the spreadsheet, and `app.py` with `ui` is the viewer. To check the rules against the rulebook's examples, run `pip install pytest`, then `python -m pytest tests`.
+`engine.py` has the combat rules, `tactics.py` the search for tactics, `story.py` turns a fight into steps, `sheets.py` reads the spreadsheet, `design.py` works out designs and writes them to it, `shared.py` talks to a shared Google Sheet, and `app.py` with `ui` is the viewer. To check the rules against the rulebook's examples, run `pip install pytest`, then `python -m pytest tests`.
