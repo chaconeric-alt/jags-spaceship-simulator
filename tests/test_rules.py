@@ -3,6 +3,7 @@ import os, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import engine as E
+import tactics as T
 
 DUEL = np.array([  # The Last Minute and the Proxima Raider, Space Combat p. 3
     [0, 0, 5333, 0, 0, 30, 72, 3, 3, 3, 4, 2, 11, 4, 2, 4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -747,3 +748,9 @@ def test_story_agrees_with_the_engine_on_round_six():
     for f in range(80):
         t = story.Story(S, GUNS, G, ["A", "B"], ["gun"] * 4).tell(f, gambling(touch=1 + f % 2, part=f // 2 % 2)); assert t["problems"] == []; seen |= {s["k"] for s in t["steps"]}
     assert seen >= {"failure", "ram", "dock", "breach", "boarders", "seize", "part_hit", "fix", "wounded"}
+
+
+def test_a_captain_can_copy_the_enemys_plan():
+    m = T.Match(DUEL, GUNS, None, {0: {E.P_ENG: E.E_NONE}}, 1); p = m.start_plan(); p[1, :, E.P_RANGE] = 3; p[1, :, E.P_ENG] = E.E_BOOST; q = m.borrow(0, p)
+    assert (q[0, :, E.P_RANGE] == 3).all() and (q[0, :, E.P_ENG] == E.E_NONE).all()      # but not an order the user has ruled out
+    assert (q[1] == p[1]).all()

@@ -128,6 +128,12 @@ class Match:
             if able: plans.append(self.allowed(p))
         return plans
 
+    def borrow(self, k, plan):
+        """The enemy's orders in `plan`, as side k's own: a captain may copy what works for the other side."""
+        p = plan.copy(); theirs = self.side_groups[1 - k]
+        for i, g in enumerate(self.side_groups[k]): p[g] = plan[theirs[i % len(theirs)]]
+        return self.allowed(p)
+
     def allowed(self, plan):
         """A plan from another battle, with any order these ships cannot carry out replaced."""
         p = plan.copy()
@@ -140,6 +146,11 @@ class Match:
         """Side 0's orders from a, side 1's from b."""
         p = a.copy(); p[self.side_groups[1]] = b[self.side_groups[1]]
         return p
+
+    def runs_long(self, a, b):
+        """Whether over 5% of the fights with these plans end after the round where practice fights stop, so that practice misjudges them."""
+        cap = int(self.search_G[E.G_MAX])
+        return cap < self.G[E.G_MAX] and E.simulate(400, self.seed, self.S, self.W, self.merge(a, b)[None], self.G)[1][cap + 1:-1].sum() > 20
 
     def score(self, k, plan, foes, n, seed):
         """Chance that side k reaches its goal, flying `plan` against a mix of enemy plans."""
@@ -214,12 +225,17 @@ class Match:
         gain = [1.0, 1.0]
         for step in range(rounds):
             mix = self.balance(pools, pay, careful)
+            if self.runs_long(*(pools[k][int(np.argmax(mix[k]))] for k in (0, 1))):
+                self.search_G[E.G_MAX] = self.G[E.G_MAX]; pay.clear(); mix = self.balance(pools, pay, careful)
             ad = adaptive and (step >= 2 or start is not None)
             fresh = []
             for k in (0, 1):
                 seed = self.seed * 1_000_003 + step * 20_011 + k * 5_003
                 foes = self.sample(pools[1 - k], mix[1 - k])
                 best = pools[k][int(np.argmax(mix[k]))]
+                if ad or not adaptive:            # start from the enemy's plan if it would do better in this side's hands
+                    ideas = [best] + [self.borrow(k, pools[1 - k][j]) for j in np.argsort(mix[1 - k])[::-1][:3] if mix[1 - k][j] > 0]
+                    best = ideas[int(np.argmax([self.score(k, p, foes, careful, seed + 3) for p in ideas]))]
                 new = self.improve(k, best, foes, ad, quick, careful, seed)
                 now = sum(w * self.score(k, p, foes, 8000, seed + 1) for p, w in zip(pools[k], mix[k]) if w > 0)
                 gain[k] = max(0.0, self.score(k, new, foes, 8000, seed + 1) - now)
