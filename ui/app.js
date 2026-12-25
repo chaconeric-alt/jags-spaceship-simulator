@@ -97,7 +97,7 @@ async function fightOut(ask) {                     /* runs a job to its end, sho
   let job = await api("/api/run", ask);
   while (job.state === "waiting" || job.state === "running") {
     const ready = data.ready || (data.ready = (await api("/api/status")).ready), k = job.results.length;
-    busy(ready ? (job.total > 1 ? `Battle ${k + 1} of ${job.total}` : "Working out tactics") : "Getting the engine ready", ready ? `Captains try plans against each other, then the fights are run. A new match-up takes about 2 to 30 seconds. ${Math.round(job.elapsed || 0)} s so far.` : "This happens once when the app starts, and takes longest the first time it is used on a computer.", (k + .1) / job.total);
+    busy(ready ? (job.total > 1 ? `Battle ${k + 1} of ${job.total}` : "Working out tactics") : "Getting the engine ready", ready ? `Captains try plans against each other, then the fights are run. A new match-up takes from a few seconds to a minute, and very large ships such as Galleons can take 20 minutes or more. ${Math.round(job.elapsed || 0)} s so far.` : "This happens once when the app starts, and takes longest the first time it is used on a computer.", (k + .1) / job.total);
     await new Promise(r => setTimeout(r, 300)); job = await api("/api/job/" + job.id);
   }
   busy(); if (job.state === "failed") throw new Error(job.error); return job;

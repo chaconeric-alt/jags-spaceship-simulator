@@ -225,7 +225,8 @@ class Match:
         gain = [1.0, 1.0]
         for step in range(rounds):
             mix = self.balance(pools, pay, careful)
-            if self.runs_long(*(pools[k][int(np.argmax(mix[k]))] for k in (0, 1))):
+            pairs = [[pools[k][int(np.argmax(mix[k]))] for k in (0, 1)]] + ([[pools[0][0], pools[1][0]]] if step == 0 else [])
+            if any(self.runs_long(a, b) for a, b in pairs):
                 self.search_G[E.G_MAX] = self.G[E.G_MAX]; pay.clear(); mix = self.balance(pools, pay, careful)
             ad = adaptive and (step >= 2 or start is not None)
             fresh = []
