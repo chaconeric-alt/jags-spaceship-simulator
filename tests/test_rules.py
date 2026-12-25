@@ -525,3 +525,225 @@ def test_aim_costs_what_the_book_says():
     for rea, most in ((8, 1), (10, 2), (13, 3)):
         W = GUNS.copy(); W[:, E.W_REA] = rea; W[:, E.W_ROF] = 1
         assert {e["aim"] for _, _, e in events(DUEL, W, plan(AIM_STOCK, AIM_STOCK), "shot")} == {most}
+
+
+# ---- round 6: System Failure, ramming, boarding and larger ships ---------------------------
+def rows_of(k, x, fights=400, blow_up=0, **h):
+    """What suffering a hit worth x disruption does to a ship with 1,000-damage guns, many times over, as (log, crew and guns, harm)."""
+    found = []
+    for f in range(fights):
+        S = with_(DUEL, cargo=20, capt_lv=2, asst_lv=2); W = GUNS.copy(); G = E.DEFAULT_SETTINGS.copy(); hx = np.zeros((2, len(E.HARM)), np.int64); mfx = np.zeros((4, 5), np.int64)
+        G[E.G_BLOW_UP] = blow_up; hx[0, E.A_GAMBLE] = k; state = np.zeros(2, np.int64); dis = np.zeros(2, np.int64); log = E.new_log(50); n = np.zeros(1, np.int64)
+        for c, v in h.items(): (S if c.isupper() else hx)[0, getattr(E, c if c.isupper() else "A_" + c.upper())] = v
+        seeded(f); again = E.suffer(0, 1, x, 1000, 1, S, W, G, dis, state, hx, mfx, np.zeros(2, np.int64), np.zeros((2, len(E.OUT)), np.int64), log, n)
+        ev = [(list(E.EVENTS)[r[1]], dict(zip(E.EVENTS[list(E.EVENTS)[r[1]]].split(), r[2:].tolist()))) for r in log[:n[0]]]
+        found.append((ev, S, W, hx, mfx, int(state[0]), int(dis[0]), bool(again)))
+    return found
+
+
+@E.njit
+def seeded(k): np.random.seed(k)
+
+
+def test_when_a_captain_gambles():
+    assert all(r[5] == 1 and r[6] == 16 and not r[0] for r in rows_of(E.NO_GAMBLE, 16, 20))
+    assert all(r[5] == 0 and r[6] == 8 for r in rows_of(E.LAST_RESORT, 8, 20)) and all(r[6] == 0 and r[0][0][0] == "failure" for r in rows_of(E.GAMBLE_EARLY, 8, 20))
+
+
+def test_system_failure_table():
+    for x, mod in ((8, -4), (16, -5), (20, -6), (28, -7), (56, -8)):
+        for ev, S, W, hx, mfx, state, dis, again in rows_of(E.GAMBLE_EARLY, x, 300):
+            e = ev[0][1]; assert e["mod"] == mod and e["number"] == e["dice"] + mod and 1 <= e["dice"] <= 10 and dis == 0
+            assert (e["system"] == E.Y_BLOWN) == (e["number"] <= 0) == (state == 1)
+            if e["number"] == 1: assert hx[0, E.A_ENGINE] == 30
+            if e["number"] == 3: assert S[0, [E.MOVE, E.OFF, E.DEF]].tolist() == [-1, -1, -1]
+            if e["number"] == 5: assert mfx[:2, E.M_DOWN].sum() == 1 and hx[0, E.A_GUNS] == 15
+            if e["number"] == 6: assert 5 <= hx[0, E.A_BLUR] <= 10 and (e["hazard"] == 2 or (W[:2, E.W_GUN] == GUNS[:2, E.W_GUN] - hx[0, E.A_BLUR]).all()) and hx[0, E.A_SENSORS] == 30
+            if state == 0 and e["system"] != E.Y_LIFE: assert (e["hazard"] > 0) == (e["hazard_dice"] + mod < 0); assert hx[0, E.A_FIRE] == (250 if e["hazard"] == 1 else 0)
+    half = [r[5] for r in rows_of(E.LAST_RESORT, 16, 2000)]; assert abs(np.mean(half) - .5) < .04          # 1 to 5 on the d10
+
+
+def test_second_and_third_engine_failure():
+    for hits, left in ((1, E.GONE), (2, None)):
+        for ev, S, W, hx, mfx, state, dis, again in rows_of(E.LAST_RESORT, 16, 300, engine_hits=hits, engine=1):
+            if ev[0][1]["number"] == 1: assert state == 1 if left is None else hx[0, E.A_ENGINE] == left
+
+
+def test_a_lost_gamble_leaves_a_wreck_unless_the_settings_blow_it_up():
+    for blow in (0, 1):
+        lost = [r for r in rows_of(E.LAST_RESORT, 16, 100, blow_up=blow) if r[0][0][1]["number"] <= 0]
+        assert lost and all(r[5] == 1 and r[3][0, E.A_BLOWN] == blow for r in lost)
+    assert not any(r[3][0, E.A_BLOWN] for r in rows_of(E.LAST_RESORT, 16, 50, blow_up=1) if r[5] == 0)
+
+
+def test_crew_and_cargo_take_turns():
+    kinds = lambda **k: {r[0][0][1]["system"] for r in rows_of(E.LAST_RESORT, 16, 400, **k) if r[0][0][1]["number"] == 2}
+    assert kinds() == {E.Y_CREW, E.Y_CARGO} and kinds(crew=1) == {E.Y_CARGO} and kinds(cargo=1) == {E.Y_CREW} and kinds(CARGO=0) == {E.Y_CREW, E.Y_HULL}
+
+
+def test_crew_wounds_lower_skills():
+    seen = set()
+    for ev, S, W, hx, mfx, state, dis, again in rows_of(E.LAST_RESORT, 16, 600):
+        for k, e in ev[1:]:
+            if e["intensity"]: assert e["loss"] == (2 if e["margin"] >= -3 else 4 if e["margin"] >= -6 else 8)
+            else: assert e["loss"] == (4 if e["margin"] < 0 else 2) and e["margin"] < 3
+            if e["gun"] >= 0: assert W[e["gun"], E.W_GUN] <= GUNS[e["gun"], E.W_GUN] - e["loss"]
+            else: assert S[0, E.POSTS[e["post"]]] <= DUEL[0, E.POSTS[e["post"]]] - e["loss"] if e["post"] < 3 else True
+            seen.add(e["loss"])
+    assert seen >= {2, 4, 8}
+
+
+FAIL = [0, 0, 0, 0, 1, -10, E.NEVER, 0, 1]
+
+
+def fragile(**k): return with_(DUEL, cargo=20, **k)
+
+
+def gambling(a=E.LAST_RESORT, b=E.LAST_RESORT, touch=0, **k):
+    p = plan(FAIL, FAIL); p[0, :, E.P_GAMBLE] = a; p[1, :, E.P_GAMBLE] = b; p[:, :, E.P_TOUCH] = touch
+    for c, v in k.items(): p[:, :, getattr(E, "P_" + c.upper())] = v
+    return p
+
+
+def stories(S, W, p, fights=60, G=E.DEFAULT_SETTINGS):
+    for f in range(fights):
+        log = E.new_log(20000); _, _, n, _ = E.fight(f, S, W, p, G, np.zeros((len(S), len(E.OUT)), np.int64), log)
+        yield f, [(int(r[0]), list(E.EVENTS)[r[1]], dict(zip(E.EVENTS[list(E.EVENTS)[r[1]]].split(), r[2:].tolist()))) for r in log[:n]]
+
+
+def test_a_dead_engine_stops_the_ship_and_its_lasers_until_it_is_restarted():
+    S = fragile(); W = GUNS.copy(); W[:, E.W_ENERGY] = 1; down = restarted = 0
+    for f, rows in stories(S, W, gambling(), 300):
+        out = {}
+        for r, k, e in rows:
+            if k == "failure" and e["system"] == E.Y_ENGINE and not e["state"]: out[e["ship"]] = e["left"]; down += 1
+            if k == "fix" and e["what"] == 2:
+                assert e["left"] == max(0, out[e["ship"]] - max(0, e["margin"])); out[e["ship"]] = e["left"]
+                if not e["left"]: del out[e["ship"]]; restarted += 1
+            if k in ("shot", "tick", "dodge"): assert e["ship"] not in out, (f, r, k)
+    assert down > 20
+
+
+def test_fire_burns_inside_the_ship_and_is_fought_first():
+    S = fragile(field=0); burned = put = 0
+    W = GUNS.copy(); W[:, E.W_DMG] = 1000
+    for f, rows in stories(S, W, gambling(), 300):
+        fire = [0, 0]
+        for (r, k, e), after in zip(rows, rows[1:] + [None]):
+            if k == "failure" and e["hazard"] == 1: assert e["amount"] == 250; fire[e["ship"]] += e["amount"]
+            if k == "burning": assert e["fire"] == fire[e["ship"]]; assert after[1] == "hit" and after[2]["dp_took"] == e["total"] and after[2]["armor_took"] == 0; burned += 1
+            if k == "fix" and e["what"] == 1: assert e["left"] == max(0, fire[e["ship"]] - 50 * max(0, e["margin"])); fire[e["ship"]] = e["left"]; put += 1
+            if k == "engineer": assert fire[e["ship"]] == 0
+    assert burned > 10 and put > 10
+
+
+def test_damaged_hull_costs_double_and_stops_at_four():
+    S = with_(DUEL, move=-1, off=-1, pilot=30); S[:, E.DEF] = -1; G = SHORT.copy()
+    first = {}
+    for f, r, e in events(S, GUNS, plan([0, 1, 0, 0, 1, -10, E.NEVER, 0, 1], AIM_STOCK), "tick", G=G): first.setdefault((f, r, e["ship"]), []).append(e["cost"])
+    assert first and all(c[0] == 4 and set(c[1:]) <= {2} and len(c) <= 4 for c in first.values())
+    G[E.G_START] = 0; rows = [e for _, _, e in events(S, GUNS, plan(AIM_STOCK, AIM_STOCK), "allocate", G=G)]
+    assert max(e["offense"] for e in rows) == 4 and min(e["defense"] for e in rows) >= -1
+
+
+def test_lasting_disruption_when_ships_fight_on():
+    G = E.DEFAULT_SETTINGS.copy(); G[E.G_FIGHT_ON] = 24; stuck = 0
+    for f, rows in stories(DUEL, GUNS, gambling(E.NO_GAMBLE, E.NO_GAMBLE), 100, G):
+        low = [0, 0]
+        for r, k, e in rows:
+            if k == "lasting":
+                assert e["mod"] in (-5, -8, -11, -14)
+                if e["stuck"]: low[e["ship"]] = 8; stuck += 1
+            if k == "engineer": assert e["dis"] >= low[e["ship"]]
+            if k == "hit": assert e["state"] == (e["dis"] >= 24)
+    assert stuck > 10
+
+
+def test_ramming_hurts_both_ships_alike():
+    S = with_(DUEL, dr=0, pilot=8); G = SHORT.copy(); G[E.G_START] = 0; hit = 0
+    for f, rows in stories(S, GUNS, gambling(touch=E.RAM), 60, G):
+        for i, (r, k, e) in enumerate(rows):
+            if k != "ram": continue
+            assert e["base"] == S[e["ship"], E.DP] // 10 and e["margin"] == e["dice"] + e["bonus"] + e["eased"] + e["offense"] - 10
+            if e["margin"] >= 0:
+                took = [q for q in rows[i + 1:i + 9] if q[1] == "hit"][:2]; assert took[0][2]["ship"] == e["target"] and took[0][2]["damage"] == e["total"]; hit += 1
+                if took[0][2]["state"] == 0 and took[1:]: assert took[1][2]["damage"] == e["total"]
+    assert hit > 10
+
+
+BOARDERS = dict(goal=E.BOARD, grapple=2, penetrator=1, marines=4)
+
+
+def test_boarding_takes_every_step_in_order():
+    S = with_(DUEL, dp=10**8); S[0, E.PILOT] = 10
+    for c, v in BOARDERS.items(): S[0, E.SHIP.index(c)] = v
+    G = SHORT.copy(); G[E.G_START] = 0; G[E.G_MAX] = 60; p = gambling(); p[0, :, E.P_TOUCH] = E.GRAPPLE_ON; p[0, :, E.P_POST] = E.OFFENSE; ends = {"won": 0, "lost": 0}
+    for f, rows in stories(S, GUNS, p, 60, G):
+        steps = [(r, k, e) for r, k, e in rows if k in ("dock", "breach", "boarders", "seize", "undock")]; stage = 0
+        for r, k, e in steps:
+            if k == "dock":
+                assert stage == 0; assert e["rating"] == 4 and (e["grapple_bonus"], e["target_bonus"]) == (4, 2)
+                assert e["held"] == (e["margin"] >= 0 and e["grapple"] + 4 > e["target_grapple"] + 2); stage = e["held"]
+            elif k == "breach": assert stage == 1; stage = 2 if e["open"] else 1
+            elif k == "boarders":
+                assert stage == 2 and e["margin"] == e["dice"] + 6 - e["target_dice"] - 2; assert e["result"] == (1 if e["margin"] >= 3 else -1 if e["margin"] <= -3 else 0)
+                stage = 3 if e["result"] == 1 else 9 if e["result"] else 2; ends["lost"] += stage == 9
+            elif k == "seize": assert stage == 3 and e["need"] == 13 and e["bonus"] == 2; ends["won"] += e["state"]
+        locked = {(r, 0) for r, k, e in steps if k == "breach"}
+        assert not any(k == "tick" and (r, 0) in locked for r, k, e in rows)
+        if rows and any(k == "seize" and e["state"] for _, k, e in rows): assert E.fight(f, S, GUNS, p, G, np.zeros((2, len(E.OUT)), np.int64), E.new_log())[3] == E.BY_BOARDING
+    assert ends["won"] > 10 and ends["lost"] > 3
+
+
+def test_a_gun_can_open_the_hull():
+    S = with_(DUEL, dp=10**8); S[0, E.GOAL] = E.BOARD; S[0, E.PILOT] = 10; G = SHORT.copy(); G[E.G_START] = 0; G[E.G_MAX] = 40; p = gambling(); p[0, :, E.P_TOUCH] = E.GRAPPLE_ON
+    found = [e for _, _, e in events(S, GUNS, p, "breach", G=G)]; assert found and all(e["gun"] in (0, 1) and e["total"] >= 100 for e in found)
+    none = with_(S, field=10**8); assert not events(none, GUNS, p, "breach", G=G)              # a power field stops the gun, though not the grapple
+    assert events(none, GUNS, p, "dock", G=G)
+
+
+def test_a_ship_out_to_board_does_not_blow_up_its_prize():
+    S = fragile(); S[0, E.GOAL] = E.BOARD; G = E.DEFAULT_SETTINGS.copy(); G[E.G_BLOW_UP] = 1; out = E.simulate(3000, 1, S, GUNS, gambling()[None], G)[2]
+    assert out[1, E.O_BLOWN] == 0 and out[0, E.O_BLOWN] > 100
+
+
+def test_stations_hold_their_place_and_draw_every_battery():
+    S = with_(DUEL, dp=10**8); S[1, [E.STATION, E.LEASH]] = 1, 2; W = GUNS.copy(); W[1, E.W_BAT] = 1
+    ticks = [e for _, _, e in events(S, W, plan([10, 0, 0, 0, 0, -10, E.NEVER, 0, 1], [0, 0, 0, 0, 1, -10, E.NEVER, 0, 1]), "tick", G=SHORT) if e["ship"] == 1]
+    assert ticks and min(e["end"] for e in ticks) == 8 and {e["cost"] for e in ticks} == {2}
+    G = SHORT.copy(); G[E.G_START] = 0
+    fired = lambda kind, bat: {e["gun"] for _, _, e in events(with_(S, station=[0, kind]), with_gun(W, bat), plan(AIM_STOCK, AIM_STOCK), "shot", G=G) if e["ship"] == 0}
+    assert fired(0, 1) == {0} and fired(1, 1) == {0, 1} and fired(1, 3) == {0} and fired(2, 3) == {0, 1}
+
+
+def with_gun(W, battery):
+    W = W.copy(); W[1, E.W_BAT] = battery; return W
+
+
+def test_exposed_component():
+    S = with_(DUEL, dp=10**6); S[1, [E.EXPOSE, E.EXP_DP, E.EXP_DR, E.EXP_PEN]] = E.Y_ENGINE, 600, 20, 50
+    p = plan(AIM_STOCK, AIM_STOCK); p[0, :, E.P_PART] = E.AT_PART; out = 0
+    for f, rows in stories(S, GUNS, p, 60, SHORT):
+        lost = 0; dead = False
+        for r, k, e in rows:
+            if k == "shot" and e["ship"] == 0: assert e["called"] == (0 if dead else -6)
+            if k == "shot" and e["ship"] == 1: assert e["called"] == 0
+            if k == "part_hit":
+                assert not dead; lost += e["took"]; assert e["lost"] == lost and e["took"] == max(0, e["damage"] - 20)
+                assert e["out"] == (lost >= 1200 or (e["took"] > 0 and lost >= 200 and e["dice"] + 2 + (-2 if lost >= 600 else 0) < 10)); dead = bool(e["out"]); out += dead
+            if k == "tick" and e["ship"] == 1: assert not dead
+    assert out > 10
+
+
+def test_the_new_rules_leave_a_mirror_match_even():
+    S = DUEL[[0, 0]].copy(); S[1, E.SIDE] = 1; S[1, E.GROUP] = 1; W = GUNS.copy(); W[2:, E.W_GUN:] = W[:2, E.W_GUN:]
+    w = E.simulate(40000, 3, S, W, gambling(E.LAST_RESORT, E.LAST_RESORT, E.RAM)[None], E.DEFAULT_SETTINGS)[0]
+    assert abs(w[1] - w[2]) / 40000 < 0.015
+
+
+def test_story_agrees_with_the_engine_on_round_six():
+    import story
+    S = fragile(goal=E.BOARD, grapple=4, penetrator=1, marines=2, expose=E.Y_GUNS, exp_dp=600); G = E.DEFAULT_SETTINGS.copy(); G[E.G_START] = 2; seen = set()
+    for f in range(80):
+        t = story.Story(S, GUNS, G, ["A", "B"], ["gun"] * 4).tell(f, gambling(touch=1 + f % 2, part=f // 2 % 2)); assert t["problems"] == []; seen |= {s["k"] for s in t["steps"]}
+    assert seen >= {"failure", "ram", "dock", "breach", "boarders", "seize", "part_hit", "fix", "wounded"}

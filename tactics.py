@@ -5,8 +5,10 @@ to keep back from movement, gunnery, engineer action, the worst shot a slow weap
 (for a ship allowed to run) how much damage makes it break off, and which
 missiles to shoot down, how much disruption makes the engineer stop to repair, whose roll the
 captain helps, when to launch missiles, which missiles are worth a flare, and whether a pilot
-flying alone saves REA to dodge, which jobs the sensor operator spends REA on, and when the
-engineer breaks the ship free of a tractor beam, a harpoon or an EMP.
+flying alone saves REA to dodge, which jobs the sensor operator spends REA on, when the
+engineer breaks the ship free of a tractor beam, a harpoon or an EMP, whether to ram or board an
+enemy at 0 km, when to gamble on a System Failure roll, when to restart a failed system, and
+whether to aim at an exposed component.
 A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
 situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
 and the captain re-reads the situation every round.
@@ -50,7 +52,11 @@ def options(S, W, group):
             E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
             E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any(), virus),
-            E.P_FREE: [E.FREE_FIRST, E.REPAIR_FIRST, E.NEVER_FREE] if hits(E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND) else [E.FREE_FIRST]}
+            E.P_FREE: [E.FREE_FIRST, E.REPAIR_FIRST, E.NEVER_FREE] if hits(E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND) else [E.FREE_FIRST],
+            E.P_TOUCH: ([E.GRAPPLE_ON] if s[E.GOAL] == E.BOARD else []) + [E.KEEP_CLEAR, E.RAM],
+            E.P_GAMBLE: [E.LAST_RESORT, E.NO_GAMBLE, E.GAMBLE_EARLY],
+            E.P_REBOOT: [E.REBOOT_FIRST, E.MEND_FIRST, E.NO_REBOOT] if s[E.ENG_LV] else [E.REBOOT_FIRST],
+            E.P_PART: [E.AT_HULL, E.AT_PART] if len(mine) and S[S[:, E.SIDE] != s[E.SIDE], E.EXPOSE].any() else [E.AT_HULL]}
 
 
 def sensor_jobs(s, missiles, virus=False, G=E.DEFAULT_SETTINGS):
@@ -86,6 +92,8 @@ class Match:
         self.n_groups = int(S[:, E.GROUP].max()) + 1
         self.side_groups = [sorted(set(S[S[:, E.SIDE] == k, E.GROUP].tolist())) for k in (0, 1)]
         self.opts = [options(S, W, g) for g in range(self.n_groups)]
+        if not self.G[E.G_GAMBLE]:            # with nothing to gamble on, nothing to restart either, unless a component can be shot away
+            for o in self.opts: o[E.P_GAMBLE] = [E.NO_GAMBLE]; o[E.P_REBOOT] = [E.REBOOT_FIRST]
         for g, f in self.forced.items():
             for o, v in f.items(): self.opts[g][o] = [v]
         self.sits = situations(S, W)
@@ -109,6 +117,15 @@ class Match:
             for s in range(E.SITUATIONS):
                 if s % 6 >= 3: p[:, s, E.P_RANGE] = 13; p[:, s, E.P_POST] = E.DEFENSE
             plans.append(self.allowed(p))
+        return plans
+
+    def close_in(self, k):
+        """Opening ideas for contact: get to 0 km to ram or, for a ship out to board, to grapple. Only worth it with everything set for it."""
+        plans = []
+        for touch in (E.RAM, E.GRAPPLE_ON):
+            p = self.start_plan(); able = [g for g in self.side_groups[k] if touch in self.opts[g][E.P_TOUCH]]
+            for g in able: p[g, :, E.P_RANGE] = 0; p[g, :, E.P_POST] = E.OFFENSE; p[g, :, E.P_TOUCH] = touch
+            if able: plans.append(self.allowed(p))
         return plans
 
     def allowed(self, plan):
@@ -172,12 +189,18 @@ class Match:
                     changed |= attempt(cands)
                     changed |= attempt(shuffled(g, b, 40, 3))
                     for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX,
-                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE):
+                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE, E.P_TOUCH):
                         cands = []
                         for v in o[x]:
                             c = best.copy(); c[g, b, x] = v
                             if (c != best).any(): cands.append(c)
                         changed |= attempt(cands)
+                for x in (E.P_GAMBLE, E.P_REBOOT, E.P_PART):      # these hardly depend on the situation, so one choice serves for all
+                    cands = []
+                    for v in o[x]:
+                        c = best.copy(); c[g, :, x] = v
+                        if (c != best).any(): cands.append(c)
+                    changed |= attempt(cands)
             if not changed: break
         return best
 
@@ -186,7 +209,7 @@ class Match:
 
         `start` gives plans from a similar battle to begin from, which saves time.
         Returns win rates, each side's plans with how often to use them, and what switching could still gain."""
-        pools = [[self.start_plan()] + [self.allowed(p) for p in (start[k] if start else [])] + self.hit_and_run(k) for k in (0, 1)]
+        pools = [[self.start_plan()] + [self.allowed(p) for p in (start[k] if start else [])] + self.hit_and_run(k) + self.close_in(k) for k in (0, 1)]
         pay = {}                                  # (i, j) -> each side's score, plan i against plan j
         gain = [1.0, 1.0]
         for step in range(rounds):
@@ -255,6 +278,10 @@ def orders(row, captain=False, sensors=False):
     if row[E.P_FLARE]: t += ", save flares" if row[E.P_FLARE] > 10**6 else ", flares at big missiles only"
     if row[E.P_SOLO]: t += ", save REA to dodge"
     if row[E.P_FREE]: t += ("", ", repair before breaking free", ", never stop to break free")[row[E.P_FREE]]
+    if row[E.P_TOUCH]: t += ("", ", ram at 0 km", ", board at 0 km")[row[E.P_TOUCH]]
+    if row[E.P_PART]: t += ", aim at the exposed component"
+    if row[E.P_GAMBLE] != E.LAST_RESORT: t += (", never gamble on System Failure", "", ", gamble on System Failure from 8 disruption")[row[E.P_GAMBLE]]
+    if row[E.P_REBOOT]: t += ("", ", repair before restarting systems", ", never restart systems")[row[E.P_REBOOT]]
     if sensors or row[E.P_SENSE] & E.J_PURGE: t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
     return t
 

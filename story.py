@@ -12,6 +12,8 @@ NAMES = list(E.EVENTS)
 COLUMNS = {k: v.split() for k, v in E.EVENTS.items()}
 MOOD = ("The fight is even", "The enemy is disrupted", "This ship is disrupted")
 LEVELS = ("None", "Beginner", "Professional", "Expert", "Master")
+SYSTEM = ("the ship itself", "engine", "crew", "hull", "life support", "weapons", "sensors and computers", "cargo")
+POST = ("pilot", "engineer", "sensor operator", "captain", "assistant engineer")
 SIZE = ("less than a third of its DP", "a third of its DP or more", "its full DP or more", "twice its DP or more")
 CONDITION = ("undamaged or nearly so", "Light Structural Damage", "Major Structural Damage", "Critical Structural Damage")
 ROW = ("none", "Light", "Major", "Critical")
@@ -77,8 +79,8 @@ class Story:
             res, rounds, n, how = E.fight(seed, self.S, self.W, plans, self.G, out, log)
             if n < size: break
             size *= 4
-        self.steps = []; self.problems = []; self.missiles = {}; self.jinx = {}; self.weak = {}
-        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0, virus=0, grip=0, blind=0) for _ in self.names]
+        self.source = self.phase = 0; self.steps = []; self.problems = []; self.missiles = {}; self.jinx = {}; self.weak = {}
+        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0, virus=0, grip=0, blind=0, fire=0, engine=0, hull=0, lasting=0, dock=0) for _ in self.names]
         rows = [(int(r[0]), NAMES[r[1]], dict(zip(COLUMNS[NAMES[r[1]]], (int(x) for x in r[2:])))) for r in log[:n]]
         i = 0; self.round = 0; self.order = []
         while i < len(rows):
@@ -103,7 +105,7 @@ class Story:
 
     # ---- pre-round -----------------------------------------------------------
     def on_state(self, rows):
-        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"], decoy=e["decoy"], virus=e["virus"], grip=e["grip"], blind=e["blind"]) for e in rows]
+        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"], decoy=e["decoy"], virus=e["virus"], grip=e["grip"], blind=e["blind"], **{k: e[k] for k in ("fire", "engine", "hull", "lasting", "dock")}) for e in rows]
         if self.steps and now != self.ships:   # the steps so far should add up to what the engine holds
             self.problems.append(f"Round {self.round}: the steps give {self.ships}, the engine has {now}")
         done = self.steps and self.steps[-1]["r"] == self.round
@@ -124,6 +126,11 @@ class Story:
             if e["virus"]: t += f", a systems virus at -{e['virus']}"
             if e["grip"]: t += f", held ({GRIP[e['grip']]})"
             if e["blind"]: t += f", sensors hurt ({STEP[e['blind']]})"
+            if e["fire"]: t += f", on fire ({e['fire']:,} damage a round before the dice)"
+            if e["engine"]: t += ", engine out"
+            if e["hull"]: t += ", hull damaged"
+            if e["lasting"]: t += f", {e['lasting']} disruption cannot be repaired"
+            if e["dock"]: t += ", locked to another ship"
             if e["jinxed"]: t += f", a targeting virus on {e['jinxed']} gun{'' if e['jinxed'] == 1 else 's'}"
             for w, v in self.weak.items():
                 if v and self.W[w, E.W_SHIP] == i: t += f", {self.gun(w)} {WEAK[v]}"
@@ -134,7 +141,7 @@ class Story:
         self.ships[e["ship"]]["state"] = 2
         self.add(0, "escape", e["ship"], f"{self.names[e['ship']]} has stayed {self.G[E.G_CLEAR]} ticks clear for 3 rounds and escapes", tone="end")
 
-    def on_part(self, e):
+    def on_leave(self, e):
         for s in self.ships:
             if s["state"] == 0: s["state"] = 2
         self.add(0, "part", None, "Nobody left wants to fight, so the ships part by agreement", tone="end")
@@ -290,16 +297,113 @@ class Story:
                         f"{b} closing: {e['dice']} - Offense {e['target_offense']} + {a}'s Defense {e['defense']} = {two}.",
                         "The shorter one counts, from 0 to 9, times 100 km."])
 
-    def on_board(self, e):
+    # ---- contact: ramming and boarding ----------------------------------------
+    def on_ram(self, e):
         i, t = e["ship"], e["target"]; a, b = self.names[i], self.names[t]
-        one = roll(a, e["dice"], [("Disruption / 4", -(e["dis"] // 4))], 0); two = roll(b, e["target_dice"], [("Disruption / 4", -(e["target_dis"] // 4))], 0)
-        for r in (one, two): r["need"] = None
-        need = int(self.G[E.G_BOARD])
-        if e["result"] == 1: self.ships[t]["state"] = 1; head = f"{a} captures {b}"
-        elif e["result"] == -1: self.ships[i]["dis"] += 8; self.ships[i]["state"] = e["state"]; head = f"{b} throws back {a}'s boarding party"
-        else: head = f"{a} boards {b}, and the fight goes on"
-        self.add(2, "board", i, head, [one, two], [f"The difference is {e['margin']:+d}. {need:+d} captures the ship, and {-need} loses the party and adds 8 disruption."],
-                 "end" if e["result"] == 1 else "bad" if e["result"] else "")
+        r = roll("Pilot", e["dice"], [("Skill", e["bonus"]), ("Disruption", -e["dis"]), (f"{b}'s Defense", -e["defense"])] + eased(-e["dis"] - e["defense"], e["eased"], int(self.S[i, E.PILOT_LV])) + [("Offense", e["offense"])])
+        self.check(r, e["margin"], "a ram"); rs = [r]; lines = ["A ram costs the pilot 5 REA. Both ships take the same Impact damage, based on a tenth of the ramming ship's DP."]
+        if r["ok"]:
+            d = roll("Damage", e["dice2"], [("Hit margin", e["margin"])]); d["need"] = None; rs.append(d); lines.append(f"{e['base']:,} base damage becomes {e['total']:,}, before each ship's defenses.")
+        self.source = 0; self.phase = 2
+        self.add(2, "ram", i, f"{a} rams {b}" if r["ok"] else f"{a} tries to ram {b} and misses by {-r['by']}", rs, lines, "bad" if r["ok"] else "")
+
+    def on_dock(self, e):
+        i, t = e["ship"], e["target"]; a, b = self.names[i], self.names[t]
+        r = roll("Pilot", e["dice"], [("Skill", e["bonus"])] + self.sick(i, e["dis"]) + [(f"{b}'s Defense rating", -e["rating"]), (f"{b}'s Defense this round", -e["defense"])]
+                 + eased(-e["dis"] - e["rating"] - e["defense"], e["eased"], int(self.S[i, E.PILOT_LV])) + [("Offense", e["offense"])])
+        self.check(r, e["margin"], "a boarding approach"); rs = [r]; lines = ["The Pilot roll gets the ship alongside. The grapple contest then depends only on equipment."]
+        if r["ok"]:
+            for n, d, m in ((a, e["grapple"], e["grapple_bonus"]), (b, e["target_grapple"], e["target_bonus"])): q = roll(f"{n}'s grapple", d, [("Equipment", m)]); q["need"] = None; rs.append(q)
+        if e["held"]: self.ships[i]["dock"] = self.ships[t]["dock"] = 1
+        self.add(2, "dock", i, f"{a} locks on to {b} to board it" if e["held"] else f"{b} shakes off {a}'s grapple" if r["ok"] else f"{a} cannot get alongside {b}", rs,
+                 lines + (["Neither ship can maneuver while they are locked together."] if e["held"] else []), "good" if e["held"] else "bad")
+
+    def on_breach(self, e):
+        i = e["ship"]; a, b = self.names[i], self.names[e["target"]]
+        if e["gun"] >= 0: self.add(3, "breach", i, f"{a}'s {self.gun(e['gun'])} opens a hole in {b}", lines=[f"{e['total']:,} DP got past the armor, and 100 is enough to board through."], tone="good"); return
+        d = roll("Damage", e["dice"], []); d["need"] = None
+        self.add(2, "breach", i, f"{a}'s Boarding Penetrator {'opens' if e['open'] else 'fails to open'} {b}'s hull", [d], [f"2,050 base damage becomes {e['total']:,}, against {e['armor']} armor. It must get 100 through, and does no harm to the ship's DP."], "good" if e["open"] else "bad")
+
+    def on_boarders(self, e):
+        i, t = e["ship"], e["target"]; a, b = self.names[i], self.names[t]
+        rs = [roll("Boarders", e["dice"], [("Crew and marines", e["bonus"])]), roll("Defenders", e["target_dice"], [("Crew and marines", e["target_bonus"])])]
+        for q in rs: q["need"] = None
+        head = f"{a}'s boarders take the bridge of {b}" if e["result"] == 1 else f"{b}'s crew throws back {a}'s boarders" if e["result"] else f"{a}'s boarders fight for {b}'s bridge"
+        self.add(2, "boarders", i, head, rs, [f"The difference is {e['margin']:+d}. +3 takes the bridge, and -3 loses the boarding party."] + ([f"The lost boarders were crew, so {a}'s pilot, engineer and sensor operator take -{e['lost']} from now on."] if e["lost"] else []),
+                 "good" if e["result"] == 1 else "bad" if e["result"] else "")
+
+    def on_seize(self, e):
+        i, t = e["ship"], e["target"]; a, b = self.names[i], self.names[t]
+        rs = [roll(n, d, [("Skill, less the ship's security", e["bonus"])], e["need"]) for n, d in (("Security systems", e["dice"]), ("Central computer", e["dice2"])) if d >= 0]
+        if e["state"]: self.ships[t]["state"] = 1
+        left = " and ".join(n for n, k in (("the security system", "security"), ("the computer", "computer")) if not e[k])
+        self.add(2, "seize", i, f"{a} captures {b}" if e["state"] else f"{a}'s boarders still have to beat {left}", rs, ["Each roll is at -2 and must be made by 3. Both must succeed before the ship is theirs."], "end" if e["state"] else "")
+
+    def on_undock(self, e):
+        for k in (e["ship"], e["target"]): self.ships[k]["dock"] = 0
+        self.add(2 if self.steps and self.steps[-1]["r"] == self.round and self.steps[-1]["p"] == 2 else 0, "undock", e["ship"], f"{self.names[e['ship']]} and {self.names[e['target']]} come apart")
+
+    # ---- System Failure, fire and radiation ------------------------------------
+    def on_failure(self, e):
+        i = e["ship"]; n = self.names[i]; ship = self.ships[i]; k = e["system"]; ship["state"] = e["state"]; lines = [f"1d10 is {e['dice']}, and {e['mod']} for how bad the hit was makes {e['number']}."]
+        if k == E.Y_BLOWN: head = f"{n} blows up" if e["detail"] else f"{n}'s engines are wrecked. It is out of the fight"; lines.append("At 0 or less the firing captain chooses what happens." if e["number"] <= 0 else "That is the third time its engine has failed.")
+        elif k == E.Y_ENGINE:
+            ship["engine"] = 1; head = f"{n}'s engine fails"; lines += ["The ship tumbles: no movement, Offense, Defense or dodges, and energy weapons do not fire.", f"The engineer can restart it with {e['left']} success points." if e["left"] < E.GONE else "This time it cannot be restarted."]
+        elif k == E.Y_CREW: head = f"The hit reaches {n}'s crew"; lines.append("Everyone rolls against CON 12. Failing is a Major Wound, and making it by less than 3 a Minor Wound.")
+        elif k == E.Y_CARGO: head = f"{n}'s cargo is lost"; lines.append(f"{self.S[i, E.CARGO]:,} tons vent into space.")
+        elif k == E.Y_LIFE: head = f"{n}'s life support fails"; lines.append("Batteries last 100 hours, so it makes no difference to the fight.")
+        elif k == E.Y_GUNS: head = f"{n} loses " + (self.gun(e["gun"]) + (" and the rest of its battery" if self.battery_mates(e["gun"]) else "") if e["gun"] >= 0 else "no more guns"); lines.append("The firing captain chooses the weapon. The engineer can restart it with 15 success points.")
+        elif k == E.Y_SENSORS: head = f"{n}'s sensors and computers fail: -{e['detail']} on every shot"; lines.append("The engineer can restart them with 30 success points.")
+        if k == E.Y_HULL or k == E.Y_CREW and e["hazard_mod"] < e["mod"]:
+            ship["hull"] += 1; lines.append("Every maneuver limit drops to -1, and none can go past 4.")
+            if k == E.Y_HULL: head = f"{n}'s hull is badly damaged"
+        if e["hazard_dice"]:
+            lines.append(f"Hazard roll: 1d6 is {e['hazard_dice']}, and {e['hazard_mod']} makes {e['hazard_dice'] + e['hazard_mod']}. Below 0 starts a fire or a radiation leak.")
+            if e["hazard"] == 1: ship["fire"] += e["amount"]; head += ", and a fire starts"; lines.append(f"The fire does {e['amount']:,} base damage each round, a quarter of the weapon's, until it is put out.")
+            elif e["hazard"] == 2: head += ", and radiation leaks"; lines.append(f"The leak has Intensity {e['amount']}.")
+        self.add(self.phase, "failure", i, head, [], lines, "end" if e["state"] == 1 else "bad")
+
+    def battery_mates(self, w):
+        mine = self.W[self.W[:, E.W_SHIP] == self.W[w, E.W_SHIP], E.W_BAT]
+        return len(set(mine.tolist())) > 1 and (mine == self.W[w, E.W_BAT]).sum() > 1
+
+    def on_wounded(self, e):
+        i = e["ship"]; who = self.gun(e["gun"]).split(" (")[0].lower() if e["gun"] >= 0 else POST[e["post"]]; cause = e["intensity"]
+        r = roll("CON", e["dice"], [("CON 12", 2), ("Radiation", -(cause // 10))]); self.check(r, e["margin"], "a CON roll")
+        self.add(self.phase, "wounded", i, f"{self.names[i]}'s {who} is hurt: -{e['loss']} on every roll", [r], ["Wounds do not add up. The worst one counts, and it lasts the whole fight."], "bad")
+
+    def on_burning(self, e):
+        d = roll("Damage", e["dice"], [("Fire", 4)]); d["need"] = None; self.source = -1; self.phase = 0
+        self.add(0, "burning", e["ship"], f"The fire aboard {self.names[e['ship']]} does {e['total']:,} damage", [d], [f"{e['fire']:,} base damage. It burns inside the ship, so power fields, armor and Buffer Points do not help."], "bad")
+
+    def on_fix(self, e):
+        i = e["ship"]; n = self.names[i]; w = e["what"]; what = ("", "the fire", "the engine", "the sensors", "the guns")[w]; left = e["left"]
+        r = roll("Damage control", e["dice"], [("Skill", e["bonus"]), ("Captain", e["lent"])]); self.check(r, e["margin"], "damage control")
+        if w == 1: self.ships[i]["fire"] = left
+        if w == 2: self.ships[i]["engine"] = int(left > 0)
+        done = f"{n}'s engineer puts the fire out" if w == 1 else f"{n}'s engineer restarts {what}"
+        head = done if not left else f"{n}'s engineer works on {what}: " + (f"{left:,} damage a round left" if w == 1 else f"{left} points to go")
+        self.add(1, "fix", i, head, [r], ["Each success point takes 50 off a fire." if w == 1 else "Success points add up from round to round.", "It takes the engineer's whole round. Disruption does not affect this roll."], "good" if r["ok"] else "bad")
+
+    def on_lasting(self, e):
+        i = e["ship"]; r = roll("Engineering", e["dice"], [("Skill", e["bonus"]), ("Severity", e["mod"])] + eased(e["mod"], e["eased"], int(self.S[i, E.ENG_LV]))); self.check(r, e["margin"], "a repair check")
+        self.ships[i]["lasting"] = e["stuck"]
+        self.add(self.phase, "lasting", i, f"{self.names[i]}'s engineer " + ("finds damage that cannot be repaired in this fight" if e["stuck"] else "can repair it all"), [r], ["If the roll fails, the last 8 disruption stay."], "bad" if e["stuck"] else "good")
+
+    def on_part_hit(self, e):
+        i = e["ship"]; n = self.names[i]; part = SYSTEM[self.S[i, E.EXPOSE]]; self.ships[i]["field"] = e["field"]; rs = []; lines = []
+        for k, what in (("field_took", "Power field absorbs"), ("armor_took", "Its armor stops")):
+            if e[k]: lines.append(f"{what} {e[k]:,}.")
+        lines.append(f"{e['took']:,} DP lost, which makes {e['lost']:,} of its {self.S[i, E.EXP_DP]:,}.")
+        if e["dice"] >= 0: r = roll("Component", e["dice"], [("CON 12", int(self.G[E.G_STRUCT])), ("Badly damaged", e["mod"])]); self.check(r, e["margin"], "a component roll"); rs.append(r)
+        if e["out"]:
+            lines.append("It cannot be restarted, and the ship makes a Light Damage roll.")
+            if self.S[i, E.EXPOSE] == E.Y_ENGINE: self.ships[i]["engine"] = 1
+        self.add(3, "part_hit", i, f"The shot destroys {n}'s {part}" if e["out"] else f"The shot hits {n}'s {part}", rs, lines, "bad")
+
+    def check(self, r, margin, what):
+        """The modifiers told should add up to the engine's margin."""
+        if r["by"] != margin: self.problems.append(f"Round {self.round}: {what} gives {r['by']}, the engine has {margin}")
 
     def on_overrun(self, e):
         a, b = self.names[e["ship"]], self.names[e["target"]]
@@ -387,7 +491,7 @@ class Story:
         why = {E.H_RECHARGE: f"recharging until round {e['value']}", E.H_RANGE: f"out of range at {ticks(e['value'])}, and it reaches {e['need']}",
                E.H_AMMO: "out of ammunition", E.H_TARGET: "it has no target", E.H_REA: "no REA left to fire", E.H_PASSED: "it already fired as the ships passed",
                E.H_LOCK: f"no lock on the stealth hull, which takes a sensor roll made by {e['need']}",
-               E.H_REACH: f"out of range at {dist(e['value'])}, and it reaches {dist(e['need'])}", E.H_DOWN: "an EMP has shut it down",
+               E.H_REACH: f"out of range at {dist(e['value'])}, and it reaches {dist(e['need'])}", E.H_DOWN: {1: "energy weapons need the engine", 2: "System Failure has shut it down"}.get(e["value"], "an EMP has shut it down"),
                E.H_HELD: "something already holds the target",
                E.H_SAVE: f"the captain is saving it at {ticks(e['value'])}",
                E.H_POOR: f"the best shot is {e['value']:+d}, and {e['need']:+d} is the least worth taking"}[e["reason"]]
@@ -395,8 +499,8 @@ class Story:
 
     def on_shot(self, e):
         i, t, w = e["ship"], e["target"], e["gun"]; lv = int(self.W[w, E.W_GUN_LV])
-        raw = e["range_mod"] + e["suite"] - e["dis"] + e["jinx"] + e["blur"] - e["defense"] + e["ecm"] + e["hide"]
-        r = roll("To hit", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"]), ("Sensor Suite", e["suite"])] + self.sick(i, e["dis"]) + [("Targeting virus", e["jinx"]), ("Sensors hurt by EMP", e["blur"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Stealth hull", e["hide"])]
+        raw = e["range_mod"] + e["suite"] - e["dis"] + e["jinx"] + e["blur"] - e["defense"] + e["ecm"] + e["hide"] + e["called"]
+        r = roll("To hit", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"]), ("Sensor Suite", e["suite"])] + self.sick(i, e["dis"]) + [("Targeting virus", e["jinx"]), ("Sensors hurt by EMP", e["blur"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Stealth hull", e["hide"]), ("Aimed at a component", e["called"])]
                  + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), ("Aim", e["aim"]), ("Captain", e["lent"])])
         if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a shot's modifiers give {r['by']}, the engine has {e['margin']}")
         self.add(3, "shot", i, f"{self.names[i]}, {self.gun(w)} fires at {self.names[t]} and {'hits by ' + str(r['by']) if r['ok'] else 'misses by ' + str(-r['by'])}",
@@ -419,7 +523,7 @@ class Story:
         d = roll("Damage", e["dice"], [("Hit margin" + (" doubled" if e["used"] != e["margin"] else "") if e["gun"] >= 0 else "Direct hit" if e["used"] else "Blast", e["used"])]); d["need"] = None; rs.append(d)
         lines.append(f"{k} on the {'Penetrating' if e['chart'] else 'Impact'} chart is x{table[k]:.4g}: {base:,} x {table[k]:.4g} = {e['total']:,}.")
         self.add(3 if e["gun"] >= 0 else 0, "damage", e["ship"], f"{self.names[e['ship']]}, {self.gun(e['gun'])} does {e['total']:,} damage before defenses", rs, lines)
-        self.source = e["gun"]
+        self.source = e["gun"]; self.phase = 3 if e["gun"] >= 0 else 0
 
     def on_hit(self, e):
         i = e["ship"]; n = self.names[i]; ship = self.ships[i]; dp = int(self.S[i, E.DP]); lines = []; rs = []
@@ -427,17 +531,19 @@ class Story:
             if e[k]: lines.append(f"{what} {e[k]:,}.")
         ship.update(bp=e["bp"], field=e["field"], lost=ship["lost"] + e["dp_took"], dis=ship["dis"] + e["disruption"], state=e["state"])
         if ship["lost"] != e["dp_lost"]: self.problems.append(f"Round {self.round}: {n} should have lost {ship['lost']}, the engine has {e['dp_lost']}")
-        if not e["dp_took"]:
-            self.add(3 if self.source >= 0 else 0, "hit", i, f"{n}'s defenses stop it all", lines=lines, tone="quiet"); return
-        lines.append(f"{e['dp_took']:,} DP lost. That makes {e['dp_lost']:,} of {dp:,}.")
-        lines.append(f"The hit did {SIZE[e['size']]}, and the ship was {CONDITION[e['condition']].replace('Structural Damage', 'structural damage') if e['condition'] == 0 else 'at ' + CONDITION[e['condition']]}.")
+        if not e["damage"] and not e["dp_took"] and e["inside"]: lines.append("Losing the component shakes the whole ship.")
+        elif not e["dp_took"]:
+            self.add(self.phase, "hit", i, f"{n}'s defenses stop it all", lines=lines, tone="quiet"); return
+        if e["dp_took"]: lines.append(f"{e['dp_took']:,} DP lost. That makes {e['dp_lost']:,} of {dp:,}.")
+        if e["dp_took"]: lines.append(f"The hit did {SIZE[e['size']]}, and the ship was {CONDITION[e['condition']].replace('Structural Damage', 'structural damage') if e['condition'] == 0 else 'at ' + CONDITION[e['condition']]}.")
         if e["row"]:
             r = roll("Structure", e["dice"], [("Ship", int(self.G[E.G_STRUCT])), ("Badly damaged", -2 if e["condition"] >= 2 else 0)]); rs.append(r)
             lines.append(f"{e['margin']:+d} on the {ROW[e['row']]} row: {EFFECT[e['disruption']]}" + (f", {e['disruption']} disruption." if e["disruption"] else "."))
+            if e["gambled"]: lines[-1] = f"{e['margin']:+d} on the {ROW[e['row']]} row: {EFFECT[e['gambled']]}. The captain takes a System Failure roll in place of {e['gambled']} disruption."
         else: lines.append("Too small to need a Structure Roll.")
-        head = f"{n} loses {e['dp_took']:,} DP" + (f" and takes {e['disruption']} disruption" if e["disruption"] else "")
+        head = (f"{n} loses {e['dp_took']:,} DP" if e["dp_took"] else f"{n} is shaken by the loss") + (f" and takes {e['disruption']} disruption" if e["disruption"] else "")
         if e["state"] == 1: head += ". It is out of the fight"
-        self.add(3 if self.source >= 0 else 0, "hit", i, head, rs, lines, "end" if e["state"] == 1 else "bad")
+        self.add(self.phase, "hit", i, head, rs, lines, "end" if e["state"] == 1 else "bad")
 
     def on_lock(self, e):
         i, w = e["ship"], e["gun"]; raw = e["range_mod"] - e["dis"] + e["jinx"] + e["blur"] + e["ecm"]

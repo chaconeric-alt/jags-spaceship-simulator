@@ -11,6 +11,8 @@ ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weap
 GOALS = {"cripple": E.CRIPPLE, "escape": E.ESCAPE, "board": E.BOARD, "cripple or run": E.CRIPPLE_OR_RUN}
 
 
+BIG_CREW = 24                                  # with this many, a hit on the crew reaches only some of the decks
+STATIONS = {"ship": 0, "station": 1, "large station": 2}       # what the Kind column on the Hulls tab may say
 HARD_POINT = (6000, 1500)                       # a first extra hardpoint in battery 0 or 1; each more costs double the last
 HARDPOINTS = {"Knife Laser": 0, "Spinal Rail Cannon": 2}       # every other weapon takes one
 
@@ -92,6 +94,12 @@ class Book:
                num(c.get("Captain bonus")), num(c.get("Captain level")), int(c.get("One-person") == "Yes"), num(s.get("Flares carried")),
                num(c.get("Sensor Ops REA"), 10), num(s.get("Jammer level")), yes("Stealth Hull"), num(s.get("Decoys carried")),
                yes("Computer Firewall"), yes("Anti-Grapple"), yes("EMP Shielding"), num(s.get("Parasites carried"))]
+        hull = self.hulls.get(s.get("Hull"), {}); part = str(s.get("Exposed component") or hull.get("Exposed component") or "none").strip().lower()
+        if part not in E.PARTS: raise SystemExit(f'"{part}" is not an exposed component the simulator knows. It knows {", ".join(E.PARTS)}.')
+        kind = str(hull.get("Kind") or "Ship").strip().lower()
+        row += [num(hull.get("Cargo (tons)")), int(num(hull.get("Full crew")) >= BIG_CREW), 2 * yes("Aggressive Grappler"), yes("Boarding Penetrator"), num(s.get("Marines")),
+                2 * yes("Security System"), STATIONS.get(kind, 0), num(hull.get("Ticks from start"), 2), E.PARTS[part],
+                num(hull.get("Component DP")), num(hull.get("Component DR")), num(hull.get("Component PEN Def"))]
         guns = []
         for k in range(1, 5):
             w = s.get(f"Weapon {k}")
@@ -129,6 +137,7 @@ class Book:
         for w, q, b in guns:
             if w == "Lureax Laser Lance" and any(b == c and v != w for v, _, c in guns) and not self.lance_paid(s):
                 found.append("the Laser Lance must have a battery of its own, unless its full $20,000 price is paid")
+            if w.startswith("Station") and str(hull.get("Kind") or "Ship") == "Ship": found.append(f"only a space station can mount the {w}")
             if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
         if num(s.get("Decoys carried")) and s.get("Flare Canister") != "Yes": found.append("it carries decoys but has no Flare Canister to launch them")

@@ -23,6 +23,7 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - Each flare costs the sensor operator 5 REA. The Sensor Operations roll at +8 must be made by the missile's targeting score, 4.
 - A flywheel has levels at 10, 25, 46 and 66 points, and each adds 2 to every boost. The engineer cannot charge it and boost in the same round, so a captain picks how far to charge it first.
 - A Hard Burn adds 8 maneuver points for one round, and costs a burn of fuel each time. Set `burn_rounds` in `engine.py` to 4 for the older rule.
+- A ship is out of the fight when one hit causes 16 or more disruption, unless its captain takes a System Failure roll instead and the ship comes through it.
 - A ship escapes after 3 rounds at 11 or more ticks from every enemy.
 - The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
 
@@ -50,3 +51,19 @@ Viruses, tractor beams, harpoons and EMP weapons do no damage. After a hit, the 
 The rulebooks have the Resistance Roll but no ship weapons that use it, so the weapons, their Intensity and the protection are house rules. None takes a hardpoint. `--only Resisted` tries each one in an even fight, against protection, against every standard opponent and in a chase.
 
 A weapon's effect is named in the Effect column of the Weapons tab. To add another kind of effect, give it a number in `EFFECTS` and a branch in `afflict`, both in `engine.py`, and a sentence in `on_resist` in `story.py`.
+
+## System Failure, fire and radiation
+
+A captain facing 8 or more disruption from one hit may take a System Failure roll instead: 1d10, at -4 to -8 by how bad the hit was. At 0 or less the firing captain leaves it a drifting wreck, out of the fight. Set `blow_up` in `engine.py` to 1 to have it explode instead. Otherwise the engine, crew, cargo, hull, life support, a battery or the sensors take the damage, and a hazard roll may start a fire or a radiation leak. The engineer puts fires out first, then restarts what can be restarted.
+
+Captains have two orders for this: when to gamble (never, only at 16 or more, or already at 8), and whether restarting a system comes before repairing disruption. In `engine.py`, `gambling` set to 0 forbids the roll. `fight_on` set to a number, such as 24, keeps a ship in the fight until its disruption adds up to that much. Damage beyond repair only matters then.
+
+## Ramming and boarding
+
+Both need 0 km. A ram is a Pilot roll with Offense against the target's Defense, and both ships take Impact damage from a tenth of the rammer's DP.
+
+Boarding goes in steps, about one a round: a Pilot roll less the target's Defense rating and Defense, a grapple contest that only equipment changes, a hole in the hull from a Boarding Penetrator or a gun, a fight for the bridge, and then a security roll and a computer roll. While locked together neither ship can maneuver, but both can fire. A ship with the goal "board" does not blow up its prize.
+
+## Larger ships and stations
+
+The Hulls tab says what is a station, how far it may move and which component can be aimed at. An exposed component is at -6 to hit and has its own armor and DP. Losing it is permanent. Up to three batteries can fire at a station, and any number at a large station, where a ship lets only one battery at a time fire at it.

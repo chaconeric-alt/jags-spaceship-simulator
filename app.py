@@ -52,11 +52,12 @@ class App:
             q = b.weapons[w]
             guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
                              km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher", effect=q.get("Effect") or "", intensity=num(q.get("Intensity")), reach=num(q.get("Max range (km)"))))
-        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding") if s.get(g) == "Yes"]
+        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System") if s.get(g) == "Yes"]
         if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
         if num(s.get("Jammer level")): gear.append(f"Jammer {num(s['Jammer level'])}")
         if num(s.get("Decoys carried")): gear.append(f"Decoys x{num(s['Decoys carried'])}")
         if num(s.get("Parasites carried")): gear.append(f"Parasites x{num(s['Parasites carried'])}")
+        if num(s.get("Marines")): gear.append(f"Marines x{num(s['Marines'])}")
         if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
         if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
         return dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
@@ -79,9 +80,9 @@ class App:
         """Everything a ship can be built from, with its price."""
         b = self.book; price = lambda v: None if v in (None, "") else num(v)
         return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
-                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"])) for n, h in b.hulls.items()],
+                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"]), kind=h.get("Kind") or "Ship", part=h.get("Exposed component") or "") for n, h in b.hulls.items()],
                     armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
-                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), parasite=num(b.weapons["Parasite"]["Price"]) if "Parasite" in b.weapons else None, points=b.points, hard=b.hard_point,
+                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), parasite=num(b.weapons["Parasite"]["Price"]) if "Parasite" in b.weapons else None, marine=b.gear.get("Marine"), points=b.points, hard=b.hard_point,
                     weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
                                   points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
                     gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
@@ -323,7 +324,7 @@ class App:
             ships.append(dict(name=names[i], side=int(S[i, E.SIDE]), dp=int(S[i, E.DP]), bp=int(S[i, E.BP]), field=int(S[i, E.FIELD]), start=0 if S[i, E.SIDE] == 0 else int(G[E.G_START]),
                               survived=float(o[E.O_SURV] / n), escaped=float(o[E.O_ESC] / n), shots=float(o[E.O_SHOT] / n), hit=per(o[E.O_HIT], o[E.O_SHOT]), dealt=float(o[E.O_DEALT] / n),
                               taken=float(o[E.O_TAKEN] / n), range=per(o[E.O_RSUM], o[E.O_RN]), disrupted=per(o[E.O_DR], o[E.O_DN]), launched=float(o[E.O_LAUNCH] / n),
-                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n)))
+                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
         orders = [dict(ship=names[next(i for i in range(len(S)) if S[i, E.GROUP] == g)], side=k, text=T.advice(S, r["plans"][k], g, m.sits[k]).replace(", nothing, never stop to repair", ", no engineer").replace(", nothing", ", engineer only repairs")) for k in (0, 1) for g in m.side_groups[k]]
         return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
                     length=[int(x) for x in length], near=float(max(s["near"] for s in ships)), ships=ships, orders=orders, unsettled=round(100 * float(max(r["gain"])), 1),
