@@ -198,10 +198,12 @@ def price(book, args):
         none, a, b, ran = r["wins"][:4]
         chance = (a + (none + ran) / 2) / n; pts = 100 * (chance - 0.5)
         fits, advice = suggest(now, old, qty, pts)
+        if what.startswith("Nitro"): fits, advice = "", "Wait"                  # used up in a chase: an even duel cannot price it
+        elif fits < 0 < now: fits, advice = "", "Not worth it"
         extra, _, verdict = guideline(sheets.num(book.ships[base]["Total price"]), now, old, qty, pts)
         rows.append([base, args.crew, what, now, round(chance, 4), round(pts, 1), fits, advice, extra, verdict, round(a / n, 4), round(b / n, 4), round(none / n, 4),
                      T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1)])
-        print(f"  {what:32} {chance:6.1%} ({pts:+5.1f})  now ${now:,}  suggested ${fits:,.0f}  {advice}", flush=True)
+        print(f"  {what:32} {chance:6.1%} ({pts:+5.1f})  now ${now:,}  suggested {f"${fits:,.0f}" if fits != "" else "none"}  {advice}", flush=True)
         path = save("prices.csv", PRICE, rows[-1:])
     if path: print("Saved to", path)
 

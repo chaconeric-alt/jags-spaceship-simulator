@@ -6,7 +6,7 @@ Each captain has a set of orders: the range to hold, whether to favor offense or
 The two sides take turns improving their orders against each other until neither gains by switching. When no single plan is best, a captain mixes several, and the results show how often to use each. "Unsettled" is how much a better plan might still add. This is the best the search found, not proof that no cleverer play exists. Treat differences under about 2 points as noise.
 
 ## Prices
-Each version of a ship fights the stock version. The **suggested price** charges $1,200 for each 10 points of win chance, which is 10% of a $12,000 Pinnace for 10% more wins. "Keep" means the price it has now is within 15% or $300 of that. Past 40 points the ship wins nearly every fight, so the price is a minimum.
+Each version of a ship fights the stock version. The **suggested price** charges $1,200 for each 10 points of win chance, which is 10% of a $12,000 Pinnace for 10% more wins. "Keep" means the price it has now is within 15% or $300 of that. Past 40 points the ship wins nearly every fight, so the price is a minimum. "Wait" marks nitro: it is used up in a fight, so it needs a price from what a chase earns, not from an even duel. "Not worth it" means no price would make the change pay.
 
 These prices come from even duels. Gear that helps a chase or an escape, such as nitro, a flywheel or an extra point of Move, shows its worth in the escape and pirate chase checks instead. Use `--crew` to pick the crew on both ships.
 
