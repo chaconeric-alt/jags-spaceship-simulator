@@ -5,7 +5,8 @@ to keep back from movement, gunnery, engineer action, the worst shot a slow weap
 (for a ship allowed to run) how much damage makes it break off, and which
 missiles to shoot down, how much disruption makes the engineer stop to repair, whose roll the
 captain helps, when to launch missiles, which missiles are worth a flare, and whether a pilot
-flying alone saves REA to dodge, and which jobs the sensor operator spends REA on.
+flying alone saves REA to dodge, which jobs the sensor operator spends REA on, and when the
+engineer breaks the ship free of a tractor beam, a harpoon or an EMP.
 A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
 situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
 and the captain re-reads the situation every round.
@@ -32,6 +33,8 @@ def options(S, W, group):
     if s[E.CAPACITOR] and mine[:, E.W_ENERGY].any(): eng.append(E.E_WEAPON)
     rof2 = len(mine) and mine[:, E.W_ROF].max() > 1 and mine[:, E.W_REA].max() >= 10
     foe = W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] != s[E.SIDE]))]
+    hits = lambda *kinds: bool(len(foe)) and bool(np.isin(foe[:, E.W_EFFECT], kinds).any())
+    virus = hits(E.R_TARGETING, E.R_SYSTEMS)
     return {E.P_RANGE: RANGES + ([30] if s[E.GOAL] == E.ESCAPE else []),
             E.P_POST: [E.OFFENSE, E.DEFENSE, E.BALANCED],
             E.P_RESERVE: [0, 2, 4, 6],
@@ -41,12 +44,13 @@ def options(S, W, group):
             E.P_RUN: [E.NEVER, 200, 150, 100, 67, 33, 1] if s[E.GOAL] == E.CRIPPLE_OR_RUN else [E.NEVER],
             E.P_PD: [0, 1000, 10**9] if len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_FIX: [1, 5, 9, E.NEVER],
-            E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any() or S[S[:, E.SIDE] != s[E.SIDE], E.STEALTH].any() else []) if s[E.CAPT_LV] else [E.TO_PILOT],
+            E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any() or S[S[:, E.SIDE] != s[E.SIDE], E.STEALTH].any() or virus else []) if s[E.CAPT_LV] else [E.TO_PILOT],
             E.P_LAUNCH: ([E.LAUNCH, E.HOLD, E.CLOSE] + ([E.ROCKETS_FIRST] if s[E.MISSILES] and s[E.ROCKETS] else [])
-                         if s[E.MISSILES] + s[E.ROCKETS] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
+                         if s[E.MISSILES] + s[E.ROCKETS] + s[E.PARASITES] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
             E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
-            E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any())}
+            E.P_SENSE: [m + v for v in ((E.J_PURGE, 0) if virus else (0,)) for m in sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any())],
+            E.P_FREE: [E.FREE_FIRST, E.REPAIR_FIRST, E.NEVER_FREE] if hits(E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND) else [E.FREE_FIRST]}
 
 
 def sensor_jobs(s, missiles):
@@ -164,7 +168,7 @@ class Match:
                     changed |= attempt(cands)
                     changed |= attempt(shuffled(g, b, 40, 3))
                     for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX,
-                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE):
+                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE):
                         cands = []
                         for v in o[x]:
                             c = best.copy(); c[g, b, x] = v
@@ -230,7 +234,7 @@ CAPTAIN = ("pilot", "engineer", "first shot", "sensors")
 SIT = ("Even", "Enemy disrupted", "Disrupted")
 
 
-JOBS = ((E.J_SUITE, "sensor suite"), (E.J_ECM, "ECM"), (E.J_JAM, "jammer"), (E.J_DECOY, "decoys"))
+JOBS = ((E.J_SUITE, "sensor suite"), (E.J_ECM, "ECM"), (E.J_JAM, "jammer"), (E.J_DECOY, "decoys"), (E.J_PURGE, "virus removal"))
 
 
 def orders(row, captain=False, sensors=False):
@@ -246,7 +250,8 @@ def orders(row, captain=False, sensors=False):
     if row[E.P_LAUNCH]: t += ("", ", hold missiles", ", launch missiles within 1 tick", ", launch rockets first")[row[E.P_LAUNCH]]
     if row[E.P_FLARE]: t += ", save flares" if row[E.P_FLARE] > 10**6 else ", flares at big missiles only"
     if row[E.P_SOLO]: t += ", save REA to dodge"
-    if sensors: t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
+    if row[E.P_FREE]: t += ("", ", repair before breaking free", ", never stop to break free")[row[E.P_FREE]]
+    if sensors or row[E.P_SENSE] & E.J_PURGE: t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
     return t
 
 

@@ -21,7 +21,7 @@ def plan(a, b):
 def hit(w, i, t, ticks, off=0):
     z = np.zeros(2, np.int64)
     ew = np.zeros((2, len(E.X)), np.int64); ew[:, [E.X_SUITE, E.X_ECM]] = -99
-    return E.to_hit(w, i, t, DUEL, GUNS, E.DEFAULT_SETTINGS, np.array([0, ticks]), z, np.array([off, 0]), z, z, ew, np.zeros(8, np.int64))
+    return E.to_hit(w, i, t, DUEL, GUNS, E.DEFAULT_SETTINGS, np.array([0, ticks]), z, np.array([off, 0]), z, z, ew, np.zeros((2, 4), np.int64), np.zeros((4, 3), np.int64), np.zeros(8, np.int64))
 
 
 def test_worked_example_to_hit():
@@ -308,3 +308,127 @@ def test_ecm_can_blind_a_missile():
     p[:, :, E.P_SENSE] = E.J_ECM; per = {}
     for f, r, e in events(S, W, p, "softkill"): per[f, r] = per.get((f, r), 0) + 1
     assert max(per.values()) == 1                                    # running ECM against guns uses half the operator's REA
+
+
+# ---- round 5: resisted attacks ------------------------------------------------------
+def share(effect, intensity, worst=1, S=DUEL, t=0, bp=0, n=20000):
+    """How often a hit has at least this bad an effect."""
+    tr = np.zeros(8, np.int64); b = np.array([bp, bp])
+    return sum(E.resist(t, effect, intensity, S, E.DEFAULT_SETTINGS, b, tr) >= worst for _ in range(n)) / n
+
+
+def armed(effect, intensity=9000, reach=0, km=1000):
+    """The Last Minute's first gun, made into a resisted attack."""
+    W = GUNS.copy(); W[0, [E.W_EFFECT, E.W_INT, E.W_REACH, E.W_KM, E.W_ROF, E.W_GUN]] = effect, intensity, reach, km, 1, 8
+    return W
+
+
+LASTING = [1, 0, 0, 0, 1, -10, E.NEVER, 0, 1]
+TOUGH = with_(DUEL, dp=10**6)                    # nobody is knocked out, so effects can be watched for a whole fight
+SHORT = E.DEFAULT_SETTINGS.copy(); SHORT[E.G_MAX] = 15
+
+
+def test_intensity_against_resistance():
+    # the table in the requirements document: how often a hit on a Pinnace has any effect
+    for intensity, want in ((4000, .16), (5333, .44), (8000, .90)): assert abs(share(E.R_HEAVY, intensity) - want) < .015
+    assert abs(share(E.R_HEAVY, 5333, bp=1067) - .24) < .015                       # Buffer Points count
+    assert abs(share(E.R_HEAVY, 8000, 4) - .10) < .015                             # the worst result, failing by 10
+    armor = with_(DUEL, dr=500, pen=5000, field=9000); assert abs(share(E.R_HEAVY, 5333, S=armor) - .44) < .015
+    assert share(E.R_HEAVY, 0) == 0
+
+
+def test_protection_covers_one_family():
+    for column, effects in ((E.FIREWALL, (1, 2)), (E.SLICK, (3, 4)), (E.SHIELDING, (5, 6, 7))):
+        S = DUEL.copy(); S[0, column] = 1; S[0, E.SENS] = 2; T = DUEL.copy(); T[0, E.SENS] = 2
+        for k in range(1, 8): assert (share(k, 8000, S=S, n=4000) < share(k, 8000, S=T, n=4000) - .3) == (k in effects)
+    S = DUEL.copy(); S[0, E.SENS] = 6; assert share(E.R_SYSTEMS, 5333, S=S) < share(E.R_TRACTOR, 5333, S=S) - .2      # a sensor operator fights off a virus
+
+
+def test_held_ship_cannot_move_as_the_table_says():
+    p = plan(LASTING, [30, 1, 0, 0, 1, -10, E.NEVER, 0, 1]); p[1, :, E.P_FREE] = E.NEVER_FREE; levels = set()
+    W = armed(E.R_TRACTOR, 10**6 + 330000, 3000)
+    held = {(f, r): e for f, r, e in events(TOUGH, W, p, "held", G=SHORT)}
+    for f, r, e in events(TOUGH, W, p, "tick", G=SHORT):
+        if e["ship"] != 1 or (f, r) not in held: continue
+        level = held[f, r]["level"]; levels.add(level)
+        assert level < 3 and (level < 2 or e["cost"] == 2)                         # stopped at Critical, and dearer at Major
+    for f, r, e in events(TOUGH, W, p, "allocate", G=SHORT):
+        if e["ship"] == 1 and (f, r) in held:
+            level = held[f, r]["level"]; levels.add(level)
+            if level == 3: assert e["offense"] <= 4 and e["defense"] <= 4           # twice half of its limits of 4
+            if level == 4: assert e["offense"] == e["defense"] == 0
+            if level >= 2: assert e["far"] == 0
+    assert levels == {1, 2, 3, 4}
+
+
+def test_harpoon_ties_both_ships_until_cut():
+    W = armed(E.R_HARPOON, 10**6 + 330000, 900); W[0, E.W_AMMO] = 2
+    for runner in (0, 1):
+        away = [30, 1, 0, 0, 1, -10, E.NEVER, 0, 1]; stay = [0] + LASTING[1:]
+        p = plan(away if runner == 0 else stay, away if runner == 1 else stay); p[1, :, E.P_FREE] = E.NEVER_FREE
+        S = TOUGH.copy(); G = SHORT.copy(); G[E.G_START] = 0; got = {}
+        for f, r, e in events(S, W, p, "resist", G=G):
+            assert e["effect"] == E.R_HARPOON
+            if e["level"]: got.setdefault(f, r)
+        gaps = {(f, r): e["distance"] for f, r, e in events(S, W, p, "situation", G=G)}
+        assert got and all(d == 0 for (f, r), d in gaps.items() if f in got and r > got[f])
+    assert all(e["km"] <= 900 for _, _, e in events(TOUGH, W, plan(LASTING, LASTING), "shot") if e["gun"] == 0)
+    assert any(e["reason"] == E.H_REACH for _, _, e in events(TOUGH, W, plan(LASTING, LASTING), "hold", G=SHORT))
+
+
+def test_tractor_beam_lets_go_out_of_reach():
+    log = E.new_log(9); W = armed(E.R_TRACTOR, reach=3000)
+    def still(ticks, state=0, weak=0, W=W):
+        fx = np.zeros((2, 4), np.int64); fx[1, E.F_GRIP] = 2; fx[1, E.F_BY] = 1; mfx = np.zeros((4, 3), np.int64); mfx[0, E.M_WEAK] = weak
+        E.let_go(1, W, np.array([0, ticks]), np.array([state, 0]), fx, mfx, log, np.zeros(1, np.int64), True)
+        return fx[1].tolist() == [0, 2, 1, 0]
+    assert still(0) and still(3) and not still(4) and not still(1, state=1) and not still(1, weak=4) and still(1, weak=3)
+    assert still(4, weak=4, W=armed(E.R_HARPOON, reach=900))                        # a cable stays on until it is cut
+
+
+def test_breaking_free_takes_the_engineer():
+    W = armed(E.R_TRACTOR, 10**6 + 330000, 3000); p = plan(LASTING, LASTING)
+    tries = events(TOUGH, W, p, "free", G=SHORT); worked = {(f, r) for f, r, e in events(TOUGH, W, p, "engineer", G=SHORT) if e["ship"] == 1}
+    assert tries and all(e["ship"] == 1 and (f, r) not in worked for f, r, e in tries)
+    for _, _, e in tries: assert e["left"] == (max(0, e["level"] - 1 - e["margin"] // 3) if e["margin"] >= 0 else e["level"])
+    p[1, :, E.P_FREE] = E.NEVER_FREE; assert not events(TOUGH, W, p, "free", G=SHORT)
+
+
+def test_virus_is_a_penalty_until_the_operator_clears_it():
+    W = armed(E.R_SYSTEMS, 10**6 + 330000); p = plan(LASTING, LASTING)
+    assert not events(TOUGH, W, p, "purge", G=SHORT)                               # nobody was told to
+    sick = {}; dis = {}
+    for f, r, e in events(TOUGH, W, p, "state", G=SHORT):                          # the first of a round, as the last one has a closing entry too
+        if e["ship"] == 1: sick.setdefault((f, r), e["virus"]); dis.setdefault((f, r), e["dis"])
+    assert max(sick.values()) >= 2
+    for f, r, e in events(TOUGH, W, p, "engineer", G=SHORT):
+        if e["ship"] == 1 and not e["repairing"]: assert e["before"] == dis[f, r] + sick[f, r]
+    p[1, :, E.P_SENSE] = E.J_PURGE
+    assert all(e["ship"] == 1 for _, _, e in events(TOUGH, W, p, "purge", G=SHORT)) and events(TOUGH, W, p, "purge", G=SHORT)
+
+
+def test_emp_weakens_then_stops_a_gun():
+    W = armed(E.R_GUNS, 10**6 + 500000); p = plan(LASTING, LASTING); p[1, :, E.P_FREE] = E.NEVER_FREE; G = SHORT; seen = set()
+    hits = {}
+    for f, r, e in events(TOUGH, W, p, "resist", G=G): hits.setdefault(f, []).append((r, e["struck"], e["level"]))
+    for f, r, e in events(TOUGH, W, p, "damage", G=G):
+        if e["ship"] == 1: assert e["base"] in (250, 187, 125, 62); seen.add(e["base"])
+    assert len(seen) >= 3
+    down = {}
+    for f, rows in hits.items():
+        for r, w, level in rows:
+            if level == 4 and w >= 0: down.setdefault((f, w), r)
+    assert down and not [1 for f, r, e in events(TOUGH, W, p, "shot", G=G) if (f, e["gun"]) in down and r > down[f, e["gun"]]]
+
+
+def test_sensor_emp_and_heavy_emp():
+    p = plan([2] + LASTING[1:], [2] + LASTING[1:]); p[1, :, E.P_FREE] = E.NEVER_FREE; W = armed(E.R_BLIND, 10**6 + 500000)
+    blur = {e["blur"] for _, _, e in events(TOUGH, W, p, "shot", G=SHORT) if e["ship"] == 1 and e["km"] >= 1000}; assert blur >= {0, -1, -2} and min(blur) >= -4
+    rows = events(DUEL, armed(E.R_HEAVY, 4500), plan(LASTING, LASTING), "resist"); assert any(e["level"] for _, _, e in rows)
+    assert all((e["level"] == 4) <= (e["state"] == 1) for _, _, e in rows) and all(e["dis"] >= 4 * e["level"] for _, _, e in rows)
+
+
+def test_parasite_missile_disrupts_instead_of_damaging():
+    S = DUEL.copy(); S[0, E.PARASITES] = 2; W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; p = plan(LASTING, LASTING); p[:, :, E.P_PD] = 10**9
+    rows = events(S, W, p, "resist"); assert rows and all(e["gun"] == -1 and e["effect"] == E.R_HEAVY and e["intensity"] == 4000 for _, _, e in rows)
+    assert not [e for _, _, e in events(S, W, p, "damage") if e["gun"] < 0] and all(e["parasite"] == 1 for _, _, e in events(S, W, p, "launch"))

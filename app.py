@@ -51,11 +51,12 @@ class App:
             if not w or w not in b.weapons: continue
             q = b.weapons[w]
             guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
-                             km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher"))
-        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull") if s.get(g) == "Yes"]
+                             km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher", effect=q.get("Effect") or "", intensity=num(q.get("Intensity")), reach=num(q.get("Max range (km)"))))
+        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding") if s.get(g) == "Yes"]
         if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
         if num(s.get("Jammer level")): gear.append(f"Jammer {num(s['Jammer level'])}")
         if num(s.get("Decoys carried")): gear.append(f"Decoys x{num(s['Decoys carried'])}")
+        if num(s.get("Parasites carried")): gear.append(f"Parasites x{num(s['Parasites carried'])}")
         if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
         if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
         return dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
@@ -80,9 +81,9 @@ class App:
         return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
                                 crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"])) for n, h in b.hulls.items()],
                     armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
-                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), points=b.points, hard=b.hard_point,
+                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), parasite=num(b.weapons["Parasite"]["Price"]) if "Parasite" in b.weapons else None, points=b.points, hard=b.hard_point,
                     weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
-                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
+                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), notes=w.get("Notes") or "") for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
                     gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lance=D.LANCE_EXTRA, lux=D.LUX)
 
     def source(self):

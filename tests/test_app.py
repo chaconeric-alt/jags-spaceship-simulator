@@ -45,6 +45,28 @@ def test_steps_match_the_engine(a, b):
     assert results[4] == wins[7]
 
 
+KINDS = [E.R_TARGETING, E.R_SYSTEMS, E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND, E.R_HEAVY]
+
+
+@pytest.mark.parametrize("a,b", BATTLES)
+def test_steps_match_the_engine_with_resisted_attacks(a, b):
+    """The same check with every ship's first gun turned into a resisted attack, strong enough to work most of the time."""
+    S, W, G, names, guns, forced = A.arrays(a, b, {}); seen = set()
+    S[:, E.CAPT] = 4; S[:, E.CAPT_LV] = 2; S[:, E.SUITE] = 1; S[0, E.JAMMER] = 1; S[:, E.FLARES] = 1; S[0, E.ASST] = 4; S[0, E.ASST_LV] = 2; S[-1, E.FIREWALL] = 1
+    tubes = W[W[:, E.W_LAUNCH] == 1, E.W_SHIP]; S[tubes, E.PARASITES] = 2
+    first = [int(np.flatnonzero(W[:, E.W_SHIP] == i)[0]) for i in range(len(S))]
+    for k, kind in enumerate(KINDS):
+        for n, w in enumerate(first): W[w, [E.W_EFFECT, E.W_INT, E.W_LAUNCH, E.W_KM, E.W_REACH]] = KINDS[(k + n) % 7], 9000, 0, 500, 900 if KINDS[(k + n) % 7] == E.R_HARPOON else 3000
+        plans = random_plans(S, W, G, forced); teller = story.Story(S, W, G, names, guns)
+        for f in range(25):
+            t = teller.tell(31 + f, plans[f % len(plans)])
+            assert t["problems"] == []
+            for s in t["steps"]:
+                seen.add(s["k"])
+                for r in s["rolls"]: assert r["total"] == r["dice"] + sum(v for _, v in r["mods"])
+    assert {"resist", "held", "release", "purge"} <= seen and ("free" in seen or not S[:, E.ENG_LV].all())
+
+
 def test_no_engineer_never_repairs():
     S, W, G, names, guns, forced = A.arrays([ship("The Last Minute", engineer=False)], [ship("Night Raid")], {})
     p = random_plans(S, W, G, forced, 1)[0]

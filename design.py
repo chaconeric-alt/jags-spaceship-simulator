@@ -8,12 +8,13 @@ from sheets import num
 
 MARK = "Designed in the viewer"            # in the Notes column, so a design is known as one wherever the sheet goes
 GEAR = {"hardening": ("MIL Hardening", "MIL Hardening"), "recharge": ("Shield Recharge", "Shield Recharge Module"), "suite": ("Sensor Suite", "Sensor Suite"),
-        "flywheel": ("Flywheel", "Flywheel 10"), "capacitor": ("Capacitor", "Capacitor Grid"), "stealth": ("Stealth Hull", "Stealth Hull")}      # field: (Ships column, name on the Equipment tab)
+        "flywheel": ("Flywheel", "Flywheel 10"), "capacitor": ("Capacitor", "Capacitor Grid"), "stealth": ("Stealth Hull", "Stealth Hull"),
+        "firewall": ("Computer Firewall", "Computer Firewall"), "slick": ("Anti-Grapple", "Anti-Grapple System"), "shielding": ("EMP Shielding", "EMP Shielding"), "drone": ("Search Drone", "Search Drone")}      # field: (Ships column, name on the Equipment tab)
 LIMITS = {"move": ("Move", "Max Move"), "off": ("Off", "Max Off"), "dfn": ("Def", "Max Def")}
 LANCE = "Lureax Laser Lance"; LANCE_EXTRA = 10300      # the rest of the $20,000 for a Lance that fires with other guns
 LUX = 75                                               # Lux Styling, for each of the full crew
 SHOWN = {"Move": "Move", "Off": "Offense", "Def": "Defense"}
-COUNTS = {"bp": 10_000_000, "missiles": 999, "rockets": 999, "nitro": 99, "flares": 999, "decoys": 999, "extra0": 6, "extra1": 6}
+COUNTS = {"bp": 10_000_000, "missiles": 999, "rockets": 999, "parasites": 999, "nitro": 99, "flares": 999, "decoys": 999, "extra0": 6, "extra1": 6}
 TICKS = (*GEAR, "canister", "rig", "lux", "lance")
 
 
@@ -31,7 +32,7 @@ def suffix(k): return "" if k == 1 else f"#{k}"
 def from_ship(book, name):
     """The design behind a ship on the list."""
     s = book.ships[name]; d = blank(book, s["Hull"]); yes = lambda c: s.get(c) == "Yes"
-    d.update(name=name, armor=s["Armor"], shield=s.get("Shield") or d["shield"], bp=num(s.get("Buffer Points")), missiles=num(s.get("Missiles carried")), rockets=num(s.get("Rockets carried")),
+    d.update(name=name, armor=s["Armor"], shield=s.get("Shield") or d["shield"], bp=num(s.get("Buffer Points")), missiles=num(s.get("Missiles carried")), rockets=num(s.get("Rockets carried")), parasites=num(s.get("Parasites carried")),
              nitro=num(s.get("Nitro charges")), ecm=num(s.get("ECM level")), jammer=num(s.get("Jammer level")), other=num(s.get("Other cost")), extra0=num(s.get("Extra hardpoints (battery 0)")), extra1=num(s.get("Extra hardpoints (battery 1)")),
              canister=yes("Flare Canister"), flares=num(s.get("Flares carried")), decoys=num(s.get("Decoys carried")), **{f: yes(c) for f, (c, _) in GEAR.items()}, **{f: num(s.get(c + " +")) for f, (c, _) in LIMITS.items()})
     for k in range(1, 5):
@@ -95,7 +96,7 @@ def row(book, d):
     for f, (c, _) in GEAR.items(): s[c] = yes(d[f])
     note = ("Other cost includes " + " and ".join(f"{what} ${cost:,}" for what, cost in paid) + ". " if paid else "") + MARK + (f" from {d['source']}" if d["source"] and d["source"] != d["name"] else "") + "."
     s.update({"Missiles carried": d["missiles"], "Rockets carried": d["rockets"], "Nitro charges": d["nitro"], "ECM level": d["ecm"], "Other cost": d["other"] + sum(c for _, c in paid),
-              "Notes": (d["notes"] + " " + note).strip(), "Extra hardpoints (battery 0)": d["extra0"], "Extra hardpoints (battery 1)": d["extra1"], "Flare Canister": yes(d["canister"]), "Flares carried": d["flares"], "Jammer level": d["jammer"], "Decoys carried": d["decoys"]})
+              "Notes": (d["notes"] + " " + note).strip(), "Extra hardpoints (battery 0)": d["extra0"], "Extra hardpoints (battery 1)": d["extra1"], "Flare Canister": yes(d["canister"]), "Flares carried": d["flares"], "Jammer level": d["jammer"], "Decoys carried": d["decoys"], "Parasites carried": d["parasites"]})
     s.update(worked_out(book, s)); return s
 
 
@@ -138,7 +139,7 @@ def lines(book, d):
     for f, (what, cost) in extras(book, d).items():
         if d[f]: out[f] = (what, 1, cost)
     if d["other"]: out["other"] = ("Other cost", 1, d["other"])
-    for f in ("missiles", "rockets", "flares", "decoys"):
+    for f in ("missiles", "rockets", "parasites", "flares", "decoys"):
         if d[f]: out[f] = (f"{d[f]} {f if d[f] > 1 else f[:-1]} aboard", 1, 0)
     return out
 
@@ -167,8 +168,9 @@ def hints(book, d):
     if book.hulls[d["hull"]].get("Price") is None: found.append(f"The components book gives no price for a {d['hull']}, so this price leaves the hull out.")
     if d["nitro"] and not d["rig"]: found.append("Using nitro takes a Nitro Rig ($500), which this price leaves out.")
     if d["rig"] and not d["nitro"]: found.append("The Nitro Rig does nothing without nitro charges.")
-    if "Launcher" in kinds and not d["missiles"] + d["rockets"]: found.append("The Missile Tube has nothing to fire. Set how many missiles or rockets are aboard.")
-    if d["missiles"] + d["rockets"] and "Launcher" not in kinds: found.append("Missiles and rockets need a Missile Tube to fire them.")
+    if "Launcher" in kinds and not d["missiles"] + d["rockets"] + d["parasites"]: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")
+    if d["missiles"] + d["rockets"] + d["parasites"] and "Launcher" not in kinds: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
+    if d["parasites"]: found.append(f"Parasites (${num(book.weapons.get('Parasite', {}).get('Price')):,}) are bought separately, so they are not in the price.")
     if d["missiles"] + d["rockets"] + d["flares"] + d["decoys"]: found.append(f"Missiles ($500), rockets ($100), flares ($100) and decoys (${book.gear.get('Decoy', 0):,}) are bought separately, so they are not in the price.")
     return found
 

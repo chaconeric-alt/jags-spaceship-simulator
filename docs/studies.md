@@ -33,3 +33,17 @@ A sensor operator makes one roll a round, and each job costs 5 REA: running the 
 - **Stealth hull:** from 1 tick or more, an enemy whose sensor roll is not made by 4 takes -3 to hit and cannot launch missiles. A Hard Burn gives the ship away.
 
 A jammer is worth nothing against a ship without electronics, so the checks try each device against the kind of enemy it is meant for, next to the same fight without it. `--only Electronics` runs them.
+
+## Resisted attacks
+
+Viruses, tractor beams, harpoons and EMP weapons do no damage. After a hit, the target makes a Resistance Roll (JAGS core p. 87) and suffers more the worse it fails: Standard by 1 to 3, Major by 4 to 6, Critical by 7 to 9, Catastrophic by 10 or more.
+
+- **Resistance:** DP plus Buffer Points left, against the weapon's Intensity. The gap is divided by a tenth of the lower value. Lost DP, armor and power fields make no difference. A sensor operator's skill counts against a virus.
+- **Four classes:** a targeting virus is a nuisance to gunners, a systems virus hampers every roll, a tractor beam, harpoon or EMP Cannon disables one system, and a Heavy EMP Cannon can put a ship out of the fight. The milder a class, the more Intensity its price buys.
+- **Getting rid of them:** the engineer breaks the ship free or repairs what an EMP hurt, in place of a boost or damage control. The sensor operator clears viruses for 5 REA. A success undoes one step, and another for every 3 points.
+- **Protection:** a Computer Firewall, Anti-Grapple System or EMP Shielding adds half the ship's DP to its Resistance against one kind.
+- **Repeats do not add up,** except for disruption.
+
+The rulebooks have the Resistance Roll but no ship weapons that use it, so the weapons, their Intensity and the protection are house rules. None takes a hardpoint. `--only Resisted` tries each one in an even fight, against protection, against every standard opponent and in a chase.
+
+A weapon's effect is named in the Effect column of the Weapons tab. To add another kind of effect, give it a number in `EFFECTS` and a branch in `afflict`, both in `engine.py`, and a sentence in `on_resist` in `story.py`.

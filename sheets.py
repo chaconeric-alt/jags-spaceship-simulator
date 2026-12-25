@@ -4,6 +4,8 @@ import numpy as np
 import openpyxl
 import engine as E
 
+EFFECTS = {n.lower(): k for k, n in enumerate(E.EFFECTS)}      # what the Effect column on the Weapons tab may say
+SEARCH_DRONE = 2                                # added to every Sensor Ops roll
 POST = {"offense": 0, "defense": 1, "balanced": 2}
 ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weapons": 5}
 GOALS = {"cripple": E.CRIPPLE, "escape": E.ESCAPE, "board": E.BOARD, "cripple or run": E.CRIPPLE_OR_RUN}
@@ -70,6 +72,7 @@ class Book:
             G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m["Damage modifier on impact"])
             G[E.G_MFUEL] = num(m["Rounds of fuel"], 10)
             G[E.G_MBLAST] = num(m.get("Proximity damage"), G[E.G_MDMG] // 10); G[E.G_MTARGET] = num(m.get("Targeting score"), 4)
+        if "Parasite" in self.weapons: G[E.G_PARASITE] = num(self.weapons["Parasite"].get("Intensity"), G[E.G_PARASITE])
         r = self.weapons.get("Rocket")
         if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         return G
@@ -83,11 +86,12 @@ class Book:
         row = [side, group, num(s["DP"]), num(s["Buffer Points"]), num(s["Power Field"]), num(s["Armor DR"]), num(s["PEN Def"]),
                num(s["Move limit"]), num(s["Off limit"]), num(s["Def limit"]),
                num(c["Pilot bonus"]), num(c["Pilot level"]), num(c["Pilot REA"]), num(c["Engineer bonus"]), num(c["Engineer level"]),
-               num(c["Sensor Ops bonus"]), num(c["Sensor Ops level"]), num(s["Missiles carried"]), num(s["Rockets carried"]),
+               num(c["Sensor Ops bonus"]) + SEARCH_DRONE * yes("Search Drone"), num(c["Sensor Ops level"]), num(s["Missiles carried"]), num(s["Rockets carried"]),
                yes("Shield Recharge"), yes("Sensor Suite"), yes("Flywheel"), yes("Capacitor"), num(s["Nitro charges"]),
                num(s["ECM level"]), goal, num(c.get("Assistant bonus")), num(c.get("Assistant level")),
                num(c.get("Captain bonus")), num(c.get("Captain level")), int(c.get("One-person") == "Yes"), num(s.get("Flares carried")),
-               num(c.get("Sensor Ops REA"), 10), num(s.get("Jammer level")), yes("Stealth Hull"), num(s.get("Decoys carried"))]
+               num(c.get("Sensor Ops REA"), 10), num(s.get("Jammer level")), yes("Stealth Hull"), num(s.get("Decoys carried")),
+               yes("Computer Firewall"), yes("Anti-Grapple"), yes("EMP Shielding"), num(s.get("Parasites carried"))]
         guns = []
         for k in range(1, 5):
             w = s.get(f"Weapon {k}")
@@ -97,7 +101,9 @@ class Book:
         for k, g in enumerate(guns):           # gunner 1 takes the first gun, and so on
             who = f"Gunner {k + 1}" if c.get(f"Gunner {k + 1} bonus") is not None else "Gunner"
             g += [num(c.get(f"{who} {what}"), num(c[f"Gunner {what}"])) for what in ("initiative", "REA", "bonus", "level")]
-            g.append(num(self.weapons[self.gun_names(name, s)[k]].get("Shots per battle")))
+            w = self.weapons[self.gun_names(name, s)[k]]; effect = str(w.get("Effect") or "damage").strip().lower()
+            if effect not in EFFECTS: raise SystemExit(f'"{w["Effect"]}" on the Weapons tab is not an effect the simulator knows. It knows {", ".join(EFFECTS)}.')
+            g += [num(w.get("Shots per battle")), EFFECTS[effect], num(w.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" else 0]
         return row, guns
 
     def gun(self, name, index, battery):

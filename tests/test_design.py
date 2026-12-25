@@ -34,10 +34,11 @@ def test_book_prices():
     assert cost(armor="Hex-Grid") == 1000 and cost(shield="Generator 500", recharge=True) == 6000 and cost(nitro=2, rig=True) == 1500 and cost(lux=True) == 750
     assert cost(guns=[dict(weapon=D.LANCE, battery=0)], lance=True) == 20000 and cost(guns=[dict(weapon="12mm Chain", battery=0)] * 2) == -2000
     assert [cost(jammer=n) for n in (1, 2, 3)] == [500, 1000, 1200] and cost(stealth=True) == 1200 and cost(canister=True, decoys=3) == 1000
+    assert [cost(**{f: True}) for f in ("firewall", "slick", "shielding", "drone")] == [500, 500, 500, B.gear["Search Drone"]] and cost(guns=[dict(weapon="Tractor Beam", battery=0)], parasites=3) == 1100
 
 
 def test_a_design_survives_the_sheet():
-    d = D.clean(B, variant(name="Raid & <Run>", rig=True, nitro=2, lux=True, extra1=1, canister=True, flares=3, decoys=2, jammer=2, stealth=True, guns=[dict(weapon="Plasma Maul", battery=0), dict(weapon="Missile Tube", battery=1)], missiles=4, notes="For Tuesday."))
+    d = D.clean(B, variant(name="Raid & <Run>", rig=True, nitro=2, lux=True, extra1=1, canister=True, flares=3, decoys=2, jammer=2, stealth=True, firewall=True, slick=True, shielding=True, drone=True, parasites=2, guns=[dict(weapon="Plasma Maul", battery=0), dict(weapon="Missile Tube", battery=1)], missiles=4, notes="For Tuesday."))
     r = D.row(B, d); raw = D.write(RAW, d["name"], r); b = sheets.Book(io.BytesIO(raw))
     assert D.from_ship(b, d["name"]) == d and {n: s for n, s in b.ships.items() if n != d["name"]} == B.ships
     for c, v in r.items(): assert (b.ships[d["name"]][c] or 0) == pytest.approx(v or 0, abs=.01), c

@@ -20,7 +20,7 @@ BATTLES = ["Battle ID", "Run at", "Battle name", "Side A", "Side B", "Side A pri
            "Draw %", "Median rounds", "Middle 80% of fights", "Reached boarding range %", "How fights ended"]
 SHIPS = ["Battle ID", "Side", "Ship", "How many", "Setup", "Crew", "Range held", "Posture", "Engineer", "Survived %",
          "Shots fired", "Hit %", "Damage dealt", "Damage taken", "Average range", "First disrupted",
-         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns", "Rockets fired", "Flares used", "Nitro used", "Decoys used"]
+         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns", "Rockets fired", "Flares used", "Nitro used", "Decoys used", "Resisted attacks that took hold"]
 
 
 def save(name, head, rows):
@@ -58,9 +58,9 @@ def ended(r):
 
 def setup_text(s):
     guns = [f"{sheets.num(s.get('Qty' + x), 1)}x {s[f'Weapon {k}']}" for k, x in ((1, ""), (2, "#2"), (3, "#3"), (4, "#4")) if s.get(f"Weapon {k}")]
-    extra = [k for k in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull") if s.get(k) == "Yes"]
+    extra = [k for k in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding") if s.get(k) == "Yes"]
     extra += [f"{k} {sheets.num(s[k]):+d}" for k in ("Move +", "Off +", "Def +") if sheets.num(s.get(k))]
-    extra += [f"{sheets.num(s[k])} {k.lower()}" for k in ("Missiles carried", "Rockets carried", "Nitro charges", "Decoys carried") if sheets.num(s.get(k))]
+    extra += [f"{sheets.num(s[k])} {k.lower()}" for k in ("Missiles carried", "Rockets carried", "Nitro charges", "Decoys carried", "Parasites carried") if sheets.num(s.get(k))]
     if sheets.num(s.get("ECM level")): extra.append(f"ECM {sheets.num(s['ECM level'])}")
     if sheets.num(s.get("Jammer level")): extra.append(f"Jammer {sheets.num(s['Jammer level'])}")
     armor = f"{s['Armor']} armor" + (f", {s['Shield']} shield" if s.get("Shield") not in (None, "None") else "")
@@ -103,7 +103,7 @@ def battle(book, args, roster=None, name=None, notes=""):
                           round(o[E.O_DEALT] / n / c), round(o[E.O_TAKEN] / n / c), round(o[E.O_RSUM] / max(1, o[E.O_RN]), 1),
                           round(o[E.O_DR] / o[E.O_DN], 1) if o[E.O_DN] else "",
                           round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3), round(o[E.O_FUEL] / n / c, 2),
-                          round(o[E.O_ROCKET] / n / c, 2), round(o[E.O_FLARE] / n / c, 2), round(o[E.O_NITRO] / n / c, 2), round(o[E.O_DECOY] / n / c, 2)])
+                          round(o[E.O_ROCKET] / n / c, 2), round(o[E.O_FLARE] / n / c, 2), round(o[E.O_NITRO] / n / c, 2), round(o[E.O_DECOY] / n / c, 2), round(o[E.O_AFFECT] / n / c, 2)])
     print(f"\n{side('A')}  v  {side('B')}   ({n:,} fights, seed {seed})")
     print(f"  Side A wins {a / n:.1%}, side B wins {b / n:.1%}, draw {(none + ran) / n:.1%}; give or take {moe:.1%}")
     print(f"  Half the fights end by round {lasted(r, .5)}, and the middle 80% last {lasted(r, .1)} to {lasted(r, .9)} rounds")
@@ -152,7 +152,7 @@ def candidates(book, base):
     s = book.ships[base]; stock = s["Weapon 1"]; qty = sheets.num(s["Qty"], 1)
     old = sheets.num(book.weapons[stock]["Price"])
     for w, r in book.weapons.items():
-        if r["Kind"] != "Gun" or w == stock or w.startswith("Spinal") or "prototype" in w: continue
+        if r["Kind"] != "Gun" or r.get("Effect") or w == stock or w.startswith("Spinal") or "prototype" in w: continue
         now = BATTERY_0.get(w, sheets.num(r["Price"]))
         yield f"1x {w}", now, old, 1, {"Qty": qty - 1, "Weapon 2": w, "Qty#2": 1, "Battery#2": 0}
         yield f"{qty}x {w}", now, old, qty, {"Weapon 1": w}
@@ -180,6 +180,8 @@ def candidates(book, base):
     yield "Flywheel", g["Flywheel 10"], 0, 1, {"Flywheel": "Yes"}
     for lv, p in book.ecm.items():
         if lv: yield f"ECM {lv}", p, 0, 1, {"ECM level": lv}
+    for w, r in book.weapons.items():          # each beside the stock guns, as none of them takes a hardpoint
+        if r["Kind"] == "Gun" and r.get("Effect"): yield w, sheets.num(r["Price"]), 0, 1, more(w)
     if "Stealth Hull" in g: yield "Stealth Hull", g["Stealth Hull"], 0, 1, {"Stealth Hull": "Yes"}
     if "Decoy" in g:
         for k in (1, 2, 4): yield f"Flare Canister and {k} decoy{'s' if k > 1 else ''}", g["Flare Canister"] + k * g["Decoy"], 0, 1, {"Decoys carried": k}
@@ -241,7 +243,8 @@ CHECK = ["Test", "Side A", "Side B", "Side A win %", "Side B win %", "Draw %", "
          "Reached boarding range %", "Missiles fired by A", "Missile hit %", "A broke off %", "A broke off and got away %", "A escaped %", "Side A tactics", "Side B tactics", "Unsettled (points)",
          "How fights ended", "Fuel burns, side A", "Fuel burns, side B",
          *(f"{what}, side {k}" for k in "AB" for what in ("Nitro used", "Missiles used", "Rockets used", "Flares used", "DP lost %")),
-         *(f"{what}, side {k}" for k in "AB" for what in ("Decoys used", "Missiles blinded by ECM"))]
+         *(f"{what}, side {k}" for k in "AB" for what in ("Decoys used", "Missiles blinded by ECM")),
+         *(f"Resisted attacks that took hold, side {k}" for k in "AB")]
 
 
 def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **settings):
@@ -260,6 +263,7 @@ def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **
            T.advice(m.S, r["plans"][0], 0, m.sits[0]), T.advice(m.S, r["plans"][1], 1, m.sits[1]), round(100 * max(r["gain"]), 1),
            ended(r)] + [round(r["out"][m.S[:, E.SIDE] == k, E.O_FUEL].sum() / n, 2) for k in (0, 1)] + used_up(m.S, r)
     row += [round(r["out"][m.S[:, E.SIDE] == k, c].sum() / n, 2) for k in (0, 1) for c in (E.O_DECOY, E.O_SOFT)]
+    row += [round(r["out"][m.S[:, E.SIDE] == k, E.O_AFFECT].sum() / n, 2) for k in (0, 1)]
     print(f"  {test:18} {na + ' v ' + nb:66} A {row[3]:6.1%}  B {row[4]:6.1%}  draw {row[5]:6.1%}  rounds {row[6]:5.1f} (half by {row[7]})", flush=True)
     save(file, CHECK, [row])
     if file == "rivals.csv":
@@ -299,6 +303,27 @@ def electronics(p, go):
     both = {**suite, **ecm(3)}
     for rea in (5, 10): go("Sensor operator's time", f"{p}, Sensor Suite and ECM 3, operator with {rea} REA", fit(both, crew_change={"Sensor Ops REA": rea}), p, ship())
     for n in ("nothing added", "Stealth Hull", "2 decoys"): go("Electronics in a chase", f"{p}, always runs, {n}", fit(gear[n], goal=E.ESCAPE), p, ship(), orders={0: {E.P_RANGE: 30}})
+
+
+def resisted(book, p, go):
+    """Resisted attacks added to a stock ship: in an even fight, against protection, against every standard opponent, and to stop a runner."""
+    ship = lambda name=p, **k: dict(ship=name, crew="Everyday crew", **k); fit = lambda c, **k: ship(change=c, **k)
+    add = lambda w, **k: {"Weapon 2": w, "Qty#2": 1, "Battery#2": 0, **k}; kinds = {w: r["Effect"] for w, r in book.weapons.items() if r["Kind"] == "Gun" and r.get("Effect")}
+    if not kinds: return
+    guard = lambda e: "Computer Firewall" if "virus" in e else "Anti-Grapple" if e in ("tractor beam", "harpoon") else "EMP Shielding"
+    for w in kinds: go("Resisted attacks", f"{p} + {w}", fit(add(w)), p, ship())
+    for w, e in kinds.items(): go("Resisted v protection", f"{p} + {w}", fit(add(w)), f"{p}, {guard(e)}", fit({guard(e): "Yes"}))
+    for w in ("Tractor Beam", "Heavy EMP Cannon"): go("Resisted in place of a gun", f"{p}, one gun swapped for {w}", fit(add(w, Qty=1)), p, ship())
+    runner = ship(goal=E.ESCAPE); flee = {0: {E.P_RANGE: 30}}
+    for w in (None, "Tractor Beam", "Harpoon", "Systems Virus"): go("Resisted in a chase", f"{p}, always runs", runner, f"{p} + {w}" if w else f"{p}, nothing added", fit(add(w)) if w else ship(), orders=flee)
+    tube = lambda **k: add("Missile Tube", **k)
+    for n, c in (("4 missiles", {"Missiles carried": 4}), ("4 parasites", {"Parasites carried": 4}), ("2 parasites and 2 missiles", {"Parasites carried": 2, "Missiles carried": 2})): go("Parasites", f"{p} + tube, {n}", fit(tube(**c)), p, ship())
+    drone = {"Search Drone": "Yes"}; suite = {"Sensor Suite": "Yes"}
+    for n, c, f, foe in (("Sensor Suite", suite, p, {}), ("Sensor Suite and Search Drone", {**suite, **drone}, p, {}), ("nothing added", {}, f"{p}, Stealth Hull", {"Stealth Hull": "Yes"}), ("Search Drone", drone, f"{p}, Stealth Hull", {"Stealth Hull": "Yes"}),
+                         ("Search Drone", drone, f"{p}, ECM 3", {"ECM level": 3})): go("Search drone", f"{p}, {n}", fit(c), f, fit(foe))
+    for q in book.opponents:
+        many = sheets.num(q.get("How many"), 1); foe = dict(ship=q["Ship"], crew="Everyday crew", many=many)
+        for w in (None, *kinds): go("Resisted v opponents", f"{p} + {w}" if w else f"{p}, nothing added", fit(add(w)) if w else ship(), f"{q['Opponent']} ({many}x {q['Ship']})", foe)
 
 
 def checks(book, args):
@@ -353,6 +378,7 @@ def checks(book, args):
         for k in (0, 1, 2, 4):
             go("Pirate chase", f"{p}, always runs", prey, f"{name}, {k} nitro", dict(ship=ship, change={**change, "Nitro charges": k}, crew_change=EASY), orders={0: {E.P_RANGE: 30}})
     electronics(p, go)
+    resisted(book, p, go)
     go("Ambush", f"{p}, starting 1 tick apart", stock, "Laser Pinnace", dict(ship="Laser Pinnace"), start=1)
     go("Boarding", "Malice Maybe, board", dict(ship="Malice Maybe", goal=E.BOARD), "Bananarama", dict(ship="Bananarama"))
     rail = dict(ship=p, change={"Weapon 1": "Rail Cannon (prototype)"})
