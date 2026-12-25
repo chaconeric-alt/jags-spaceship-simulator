@@ -19,13 +19,16 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - A gun that fires as ships pass through a tick cannot fire again that round.
 - Ships part by agreement when every ship still fighting is trying to escape or has broken off.
 - A missile that runs out of fuel beside its target does a tenth of its damage.
+- Locking on with a missile is a roll to hit that the target's Defense does not affect. If it fails, the missile stays aboard.
 - Each flare costs the sensor operator 5 REA. The Sensor Operations roll at +8 must be made by the missile's targeting score, 4.
-- A flywheel gives the engineer's level + 2 once it holds 10 points. That doubles after 15 more, then 20 more, then 25.
+- A flywheel has levels at 10, 25, 46 and 66 points, and each adds 2 to every boost. The engineer cannot charge it and boost in the same round, so a captain picks how far to charge it first.
+- A Hard Burn adds 8 maneuver points for one round, and costs a burn of fuel each time. Set `burn_rounds` in `engine.py` to 4 for the older rule.
+- A ship escapes after 3 rounds at 11 or more ticks from every enemy.
 - The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
 
 ## Electronic warfare
 
-A sensor operator makes one roll a round, and each job costs 5 REA: running the sensor suite, ECM or a jammer, launching a decoy, firing a flare, or turning ECM on a missile. Captains choose which jobs to pay for. The rulebook gives the 5 REA for ECM against missiles. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.
+A sensor operator makes one roll a round, and each job costs REA. Running the Sensor Suite or ECM costs 8, as the rulebook says, so most operators can run only one of them. Running a jammer, launching a decoy, firing a flare or turning ECM on a missile costs 5. Captains choose which jobs to pay for. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.
 
 - **ECM on a missile:** the roll takes -4 and must be made by the missile's targeting score, 4.
 - **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level.

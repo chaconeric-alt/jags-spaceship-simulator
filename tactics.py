@@ -28,7 +28,7 @@ def options(S, W, group):
     i = int(np.flatnonzero(S[:, E.GROUP] == group)[0]); s = S[i]
     mine = W[W[:, E.W_SHIP] == i]
     eng = [E.E_BOOST, E.E_NONE]
-    if s[E.FLYWHEEL]: eng.append(E.E_FLY)
+    if s[E.FLYWHEEL]: eng += [E.E_FLY, E.E_FLY2]
     if s[E.RECHARGE] and s[E.FIELD]: eng.append(E.E_SHIELD)
     if s[E.CAPACITOR] and mine[:, E.W_ENERGY].any(): eng.append(E.E_WEAPON)
     rof2 = len(mine) and mine[:, E.W_ROF].max() > 1 and mine[:, E.W_REA].max() >= 10
@@ -49,18 +49,22 @@ def options(S, W, group):
                          if s[E.MISSILES] + s[E.ROCKETS] + s[E.PARASITES] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
             E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
-            E.P_SENSE: [m + v for v in ((E.J_PURGE, 0) if virus else (0,)) for m in sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any())],
+            E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any(), virus),
             E.P_FREE: [E.FREE_FIRST, E.REPAIR_FIRST, E.NEVER_FREE] if hits(E.R_TRACTOR, E.R_HARPOON, E.R_GUNS, E.R_BLIND) else [E.FREE_FIRST]}
 
 
-def sensor_jobs(s, missiles):
-    """The sets of jobs a sensor operator has the REA for. Doing less is only an option if the REA or a decoy may be better saved."""
+def sensor_jobs(s, missiles, virus=False, G=E.DEFAULT_SETTINGS):
+    """The sets of jobs a sensor operator has the REA for. Doing less is only an option if the REA or a decoy may be better saved.
+    Clearing a virus comes first and only costs REA while there is one, so it can go with any set."""
     jobs = [j for j, c in ((E.J_SUITE, E.SUITE), (E.J_ECM, E.ECM), (E.J_JAM, E.JAMMER), (E.J_DECOY, E.DECOYS)) if s[c]]
-    room = max(0, s[E.PILOT_REA] - 5) // 5 if s[E.SOLO] else s[E.SENS_REA] // 5
-    sets = [sum(j for k, j in enumerate(jobs) if n >> k & 1) for n in range(1 << len(jobs))]
-    size = lambda m: bin(m).count("1"); most = min(room, len(jobs))
+    room = (s[E.PILOT_REA] - 5) // 5 * 5 if s[E.SOLO] else s[E.SENS_REA]
+    cost = lambda m: sum(E.job_cost(j, G) for j in jobs if m & j)
+    sets = [m for m in (sum(j for k, j in enumerate(jobs) if n >> k & 1) for n in range(1 << len(jobs))) if cost(m) <= room]
+    full = [m for m in sets if not any(m & j == 0 and m | j in sets for j in jobs)]
     less = s[E.SOLO] or (missiles and (s[E.FLARES] or s[E.ECM]))
-    return sorted((m for m in sets if size(m) <= room and (less or size(m) == most or (s[E.DECOYS] and size(m) == most - 1 and not m & E.J_DECOY))), key=lambda m: (-size(m), m)) or [0]
+    keep = [m for m in sets if less or m in full or (not m & E.J_DECOY and m | E.J_DECOY in full)]
+    keep.sort(key=lambda m: (-bin(m).count("1"), m))
+    return [m + v for v in ((E.J_PURGE, 0) if virus else (0,)) for m in keep or [0]]
 
 
 def situations(S, W):
@@ -229,7 +233,7 @@ class Match:
 
 
 POSTURE = ("offense", "defense", "balanced")
-ENGINEER = ("nothing", "boost", "hard burn", "flywheel", "shields", "weapons")
+ENGINEER = ("nothing", "boost", "hard burn", "flywheel to level 1", "shields", "weapons", "flywheel to level 2")
 CAPTAIN = ("pilot", "engineer", "first shot", "sensors")
 SIT = ("Even", "Enemy disrupted", "Disrupted")
 

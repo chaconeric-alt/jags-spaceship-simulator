@@ -54,7 +54,7 @@ The same engine runs from a terminal, for price tables and test batteries:
 
 Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. Add `--crew` to choose the crew for prices. The price and check tables take 20 to 40 minutes. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
 
-**Goals:** "cripple" wins by disabling every enemy. "Cripple or run" may break off, and getting away is a draw. "Escape" wins by staying 10 ticks clear for 3 rounds. "Board" wins by crippling, or by capturing the enemy at 0 km.
+**Goals:** "cripple" wins by disabling every enemy. "Cripple or run" may break off, and getting away is a draw. "Escape" wins by staying 11 ticks clear for 3 rounds. "Board" wins by crippling, or by capturing the enemy at 0 km.
 
 ## Files
 

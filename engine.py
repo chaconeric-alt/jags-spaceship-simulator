@@ -15,7 +15,7 @@ except ImportError:  # still correct without numba, but hundreds of times slower
     def njit(*a, **k):
         return a[0] if a and callable(a[0]) else (lambda f: f)
 
-VERSION = "1.6"
+VERSION = "1.7"
 
 # ---- ship columns ---------------------------------------------------------
 SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
@@ -55,7 +55,7 @@ FIRE_FIRST, DODGE_FIRST = 0, 1                                # how a one-person
 VOLLEY, AIM = 0, 1
 J_SUITE, J_ECM, J_JAM, J_DECOY, J_PURGE = 1, 2, 4, 8, 16      # jobs for the sensor operator, added together. Each costs 5 REA
 FREE_FIRST, REPAIR_FIRST, NEVER_FREE = range(3)               # when the engineer breaks the ship free of what a resisted attack did
-E_NONE, E_BOOST, E_BURN, E_FLY, E_SHIELD, E_WEAPON = range(6)
+E_NONE, E_BOOST, E_BURN, E_FLY, E_SHIELD, E_WEAPON, E_FLY2 = range(7)     # the two flywheel orders charge it to level 1 or 2, then boost
 
 # A situation is: condition (0 even, 1 enemy disrupted, 2 I am disrupted)
 #   + 3 if my slow weapons are recharging + 6 if the enemy's are.
@@ -66,11 +66,11 @@ SETTINGS = ("start", "max_rounds", "structure", "win_board_by", "missile_range",
             "missile_penalty", "missile_mod", "missile_fuel", "missile_dmg", "rocket_dmg",
             "damage_control", "start_charged", "missile_offense", "missile_blast", "rocket_blast",
             "missile_targeting", "flare_bonus", "soft_kill", "jam_step", "stealth_lock", "stealth_mod", "decoy_odds",
-            "protection", "parasite_intensity", "grip_cost")
+            "protection", "parasite_intensity", "grip_cost", "burn_rounds", "escape_ticks", "past_limit", "suite_rea")
 (G_START, G_MAX, G_STRUCT, G_BOARD, G_MRANGE, G_MSPEED, G_MPEN, G_MMOD, G_MFUEL, G_MDMG,
  G_RDMG, G_DC, G_CHARGED, G_MOFF, G_MBLAST, G_RBLAST, G_MTARGET, G_FLARE,
- G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP) = range(len(SETTINGS))
-DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, -2, 4, 10, 5000, 500, 4, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2], np.int64)
+ G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP, G_BURN, G_CLEAR, G_PAST, G_SUITE) = range(len(SETTINGS))
+DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 4, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2, 1, 11, 5, 8], np.int64)
 
 # Damage multipliers by (roll + modifier), JAGS core p. 59.
 IMP = np.array([0, .1, .25, .25, 1/3, 1/3, .5, .5, .7, .7, .8, .8, .9, 1, 1, 1.1, 1.2, 1.2,
@@ -108,10 +108,11 @@ EVENTS = {
     "dogfight": "ship target dice offense defense target_offense target_defense range",
     "board": "ship target result margin dice target_dice dis target_dis state",
     "hold": "ship gun target reason value need",
-    "shot": "ship target gun km skill bonus offense defense range_mod suite dis eased ecm aim dice margin lent hide jinx blur",
+    "shot": "ship target gun km skill bonus offense defense range_mod suite dis eased ecm aim dice margin lent hide jinx blur charge",
     "dodge": "ship shooter dice bonus dis eased margin needed worked left",
     "damage": "ship target gun base charge pen pen_def save_dice save_mod margin used dice chart total",
     "hit": "ship damage field_took armor_took bp_took dp_took dp_lost size condition row dice margin disruption dis state bp field",
+    "lock": "ship target gun distance skill range_mod dis jinx blur ecm eased aim dice margin",
     "launch": "ship target gun damage slot distance left parasite",
     "intercept": "ship slot gun km skill offense range_mod dis eased penalty dice margin jinx",
     "part": "distance",
@@ -129,7 +130,7 @@ EVENTS = {
     "purge": "ship margin left",
 }
 (EV_STATE, EV_ESCAPE, EV_SITUATION, EV_RUN, EV_ENGINEER, EV_PILOT, EV_SENSORS, EV_NITRO, EV_INIT, EV_MISSILE,
- EV_BID, EV_TICK, EV_ALLOCATE, EV_DOGFIGHT, EV_BOARD, EV_HOLD, EV_SHOT, EV_DODGE, EV_DAMAGE, EV_HIT, EV_LAUNCH,
+ EV_BID, EV_TICK, EV_ALLOCATE, EV_DOGFIGHT, EV_BOARD, EV_HOLD, EV_SHOT, EV_DODGE, EV_DAMAGE, EV_HIT, EV_LOCK, EV_LAUNCH,
  EV_INTERCEPT, EV_PART, EV_FUEL, EV_CAPTAIN, EV_ASSISTANT, EV_OVERRUN, EV_FLARE, EV_SOFTKILL, EV_DECOYED,
  EV_RESIST, EV_HELD, EV_RELEASE, EV_FREE, EV_PURGE) = range(len(EVENTS))
 LOG_WIDTH = 2 + max(len(v.split()) for v in EVENTS.values())
@@ -137,7 +138,7 @@ M_CLOSER, M_ARRIVED, M_EVADED, M_HIT, M_SPENT, M_BLAST, M_FOOLED = range(7)     
 H_RECHARGE, H_RANGE, H_AMMO, H_TARGET, H_POOR, H_REA, H_PASSED, H_SAVE, H_LOCK, H_REACH, H_DOWN, H_HELD = range(12)      # why a gun held fire
 # Electronic warfare this round, one row per ship: its Sensor Ops margin; the same for its sensor suite and ECM, or -99 if
 # they are off; what stealth takes off shots at it; its decoy, as the launch margin + 1, 0 if none is out; the penalty from
-# enemy jammers; how strongly it jams; and how many more jobs its operator has REA for.
+# enemy jammers; how strongly it jams; and the REA its operator has left.
 X = ("sens", "suite", "ecm", "hide", "decoy", "jammed", "jams", "left")
 X_SENS, X_SUITE, X_ECM, X_HIDE, X_DECOY, X_JAMMED, X_JAMS, X_LEFT = range(len(X))
 
@@ -216,12 +217,12 @@ def wound_disruption(hit, dp, taken, structure, tr):
     if cond == 0: row = size
     elif cond == 1: row = max(1, size)
     elif cond == 2: row = 1 if size == 0 else 2 if size < 3 else 3
-    else: row = 2 if size < 2 else 3
+    else: row = 2 if size == 0 else 3
     tr[0] = size; tr[1] = cond; tr[2] = row; tr[3] = -1; tr[4] = 0
     if row == 0:
         return 0
     tr[3] = roll()
-    m = tr[3] + structure - 10
+    m = tr[3] + structure - (2 if cond >= 2 else 0) - 10      # a badly damaged ship rolls at -2
     tr[4] = m
     if row == 1:
         return 0 if m >= 3 else 4 if m >= 0 else 8 if m >= -3 else 16 if m >= -5 else 20
@@ -291,18 +292,19 @@ def used(w, rnd, W, ready_at, ammo):
 def spend_rea(i, S, ew, dodges):
     """The sensor operator does one more 5 REA job. A pilot flying alone gives up a shot or a dodge for it."""
     if S[i, SOLO]: dodges[i] -= 1
-    else: ew[i, X_LEFT] -= 1
+    else: ew[i, X_LEFT] -= 5
 
 
 @njit(cache=True)
-def flywheel_gives(stored, level):
-    """Movement from a flywheel: nothing until 10 points are stored, then level + 2. It doubles
-    after 15 more points, again after 20 more, and so on."""
-    if stored < 10: return 0
-    gives = level + 2; stored -= 10; need = 15
-    while stored >= need:
-        gives *= 2; stored -= need; need += 5
-    return gives
+def flywheel_level(stored):
+    """Each level adds 2 to every boost."""
+    return 0 if stored < 10 else 1 if stored < 25 else 2 if stored < 46 else 3 if stored < 66 else 4
+
+
+@njit(cache=True)
+def job_cost(job, G):
+    """REA for one job at the sensors. The books give 8 for the Sensor Suite and for ECM, and 5 for a flare."""
+    return G[G_SUITE] if job == J_SUITE or job == J_ECM else 5
 
 
 @njit(cache=True)
@@ -409,7 +411,7 @@ def fight(seed, S, W, plans, G, out, log):
     fly = np.zeros(ns, np.int64); nitro = S[:, NITRO].copy()
     ammo_m = S[:, MISSILES].copy(); ammo_r = S[:, ROCKETS].copy()
     flares = S[:, FLARES].copy(); lent = np.zeros(ns, np.int64); fired = np.zeros(ns, np.int64)
-    ammo = W[:, W_AMMO].copy(); passed = np.zeros(nw, np.int64); entered = np.zeros(ns, np.int64)
+    ammo = W[:, W_AMMO].copy(); passed = np.zeros(nw, np.int64); cleared = np.zeros(ns, np.int64)
     how = 0
     party = np.ones(ns, np.int64); first_dis = np.zeros(ns, np.int64)
     ready_at = np.zeros(nw, np.int64)
@@ -441,7 +443,7 @@ def fight(seed, S, W, plans, G, out, log):
         if resisted:
             let_go(rnd, W, pos, state, fx, mfx, log, ln, rec)
             for w in range(nw): mfx[w, M_BRIEF] = max(0, mfx[w, M_BRIEF] - 1)
-        # ---- pre-round: a ship trying to escape gets away after 3 rounds at 10+ ticks
+        # ---- pre-round: a ship trying to escape gets away after 3 rounds at 11 or more ticks
         for i in range(ns):
             if state[i] == 0 and (S[i, GOAL] == ESCAPE or run[i]) and far[i] >= 3:
                 state[i] = 2
@@ -464,6 +466,45 @@ def fight(seed, S, W, plans, G, out, log):
                     out[i, O_FUEL] += 1
                     if rec:
                         L = note(log, ln, rnd, EV_FUEL); L[2] = i
+
+        # ---- missiles that reached 0 km last round go off. How far a ship got from one depends on how it flew then
+        for k in range(slots[0]):
+            t = ms[k, 0]
+            if t < 0: continue
+            if state[t]:
+                ms[k, 0] = -1; continue
+            if ms[k, 4] == 0: continue
+            if ms[k, 5] - G[G_MOFF] + dfn[t] > 0:   # evaded this round; it comes around again
+                ms[k, 5] = np.random.randint(0, 6); ms[k, 3] -= 1
+                if rec:
+                    note_missile(log, ln, rnd, k, t, ms, M_EVADED if ms[k, 3] > 0 else M_SPENT if ms[k, 8] else M_BLAST, G[G_MOFF], dfn[t])
+                if ms[k, 3] <= 0 and ms[k, 8]: ms[k, 0] = -1      # a parasite has to touch the ship
+                elif ms[k, 3] <= 0:            # out of fuel beside its target: the blast still reaches it
+                    d = damage_done(ms[k, 7], False, 0, 0, tr); ms[k, 0] = -1
+                    if rec:
+                        note_damage(log, ln, rnd, ms[k, 6], t, -1, ms[k, 7], 0, 0, 0, 0, tr, d)
+                    hurt(t, ms[k, 6], d, rnd, S, G, field, bp, dp_lost, dis, state, first_dis, out, log, ln, tr)
+                continue
+            if ew[t, X_DECOY] > 0 and np.random.randint(0, 100) < G[G_DECOY]:
+                ew[t, X_DECOY] = 0             # it takes the decoy instead
+                if rec:
+                    note_missile(log, ln, rnd, k, t, ms, M_FOOLED, G[G_MOFF], dfn[t])
+                ms[k, 0] = -1
+                continue
+            if rec:
+                note_missile(log, ln, rnd, k, t, ms, M_HIT, G[G_MOFF], dfn[t])
+            if ms[k, 8]:
+                ms[k, 0] = -1; out[ms[k, 6], O_MHIT] += 1
+                strike(ms[k, 6], t, -1, R_HEAVY, ms[k, 8], rnd, S, W, G, bp, dis, state, fx, mfx, first_dis, out, log, ln, tr, rec)
+                continue
+            d = damage_done(ms[k, 2], False, 0, G[G_MMOD], tr)
+            if rec:
+                note_damage(log, ln, rnd, ms[k, 6], t, -1, ms[k, 2], 0, 0, 0, G[G_MMOD], tr, d)
+            ms[k, 0] = -1
+            out[ms[k, 6], O_MHIT] += 1
+            hurt(t, ms[k, 6], d, rnd, S, G, field, bp, dp_lost, dis, state, first_dis, out, log, ln, tr)
+        result = verdict(S, state)
+        if result: break
 
         # ---- choose targets, read the situation
         for i in range(ns):
@@ -500,7 +541,7 @@ def fight(seed, S, W, plans, G, out, log):
                 run[i] = 1
                 if rec:
                     L = note(log, ln, rnd, EV_RUN); L[2] = i; L[3] = dp_lost[i]
-            move_sp[i] = 0; charge[i] = 0; moved[i] = 0; lent[i] = 0; fired[i] = 0; entered[i] = 0
+            move_sp[i] = 0; moved[i] = 0; lent[i] = 0; fired[i] = 0; cleared[i] = 0
             help_to = -1
             if S[i, CAPT_LV] > 0:                 # the captain's Tactics roll, lent to one crew roll
                 die = roll(); help_to = p[P_CAPT]
@@ -508,7 +549,10 @@ def fight(seed, S, W, plans, G, out, log):
                 if rec:
                     L = note(log, ln, rnd, EV_CAPTAIN)
                     L[2] = i; L[3] = die; L[4] = S[i, CAPT]; L[5] = die + S[i, CAPT] - 10; L[6] = help_to
-            act = E_BOOST if run[i] and p[P_ENG] != E_FLY else p[P_ENG]
+            act = E_BOOST if run[i] and p[P_ENG] != E_BURN else p[P_ENG]
+            if act == E_FLY or act == E_FLY2: act = E_FLY if S[i, FLYWHEEL] and flywheel_level(fly[i]) < (1 if act == E_FLY else 2) else E_BOOST
+            if act == E_WEAPON and charge[i] >= 20: act = E_BOOST      # the grid is full
+            if act == E_BURN and abs(abs(pos[i] - pos[target[i]]) - (30 if run[i] else p[P_RANGE])) < 4: act = E_BOOST    # not worth the fuel
             crewed = S[i, ENG_LV] > 0             # level 0 means nobody is at the engines
             before = dis[i] + fx[i, F_VIRUS]; ease = 0; extra = lent[i] if help_to == TO_ENGINEER else 0
             repairing = crewed and dis[i] > 0 and dis[i] >= p[P_FIX]
@@ -549,14 +593,14 @@ def fight(seed, S, W, plans, G, out, log):
                     fixed = min(fixed, dis[i]); dis[i] -= fixed
             elif m >= 0:
                 m += assist
-                if act == E_BOOST: move_sp[i] = S[i, ENG_LV]
+                if act == E_BOOST: move_sp[i] = S[i, ENG_LV] + (2 * flywheel_level(fly[i]) if S[i, FLYWHEEL] else 0)
                 elif act == E_BURN and burn[i] == 0:
-                    burn[i] = 4; out[i, O_FUEL] += 1
+                    burn[i] = G[G_BURN]; out[i, O_FUEL] += 1
                 elif act == E_FLY and S[i, FLYWHEEL]:
-                    fly[i] += m; move_sp[i] = flywheel_gives(fly[i], S[i, ENG_LV])
+                    fly[i] += m
                 elif act == E_SHIELD and S[i, RECHARGE]:
                     field[i] = min(S[i, FIELD], field[i] + S[i, FIELD] * m // 10)
-                elif act == E_WEAPON and S[i, CAPACITOR]: charge[i] = min(10, m)
+                elif act == E_WEAPON and S[i, CAPACITOR]: charge[i] = min(20, charge[i] + m)
                 m -= assist
             if rec and not stuck:
                 L = note(log, ln, rnd, EV_ENGINEER)
@@ -584,16 +628,17 @@ def fight(seed, S, W, plans, G, out, log):
             extra = lent[i] if help_to == TO_SENSORS else 0
             sensing[i, 0] = die; sensing[i, 1] = extra; sensing[i, 2] = 0
             ew[i, X_SENS] = die + S[i, SENS] + eased(-sick - 2 * fx[i, F_BLIND], S[i, SENS_LV]) + extra - 10
-            left = dodges[i] if S[i, SOLO] else S[i, SENS_REA] // 5      # a pilot flying alone has one pool of REA
+            left = dodges[i] * 5 if S[i, SOLO] else S[i, SENS_REA]      # a pilot flying alone has one pool of REA
             if fx[i, F_BLIND] == 4: left = 0       # nothing to work with
             infected = fx[i, F_VIRUS] > 0
             if resisted:
                 for w in range(nw): infected |= W[w, W_SHIP] == i and mfx[w, M_JINX] > 0
             for job, fitted in ((J_PURGE, infected), (J_SUITE, S[i, SUITE] > 0), (J_ECM, S[i, ECM] > 0), (J_JAM, S[i, JAMMER] > 0),
                                 (J_DECOY, decoys[i] > 0 and ew[i, X_DECOY] == 0)):
-                if fitted and left > 0 and p[P_SENSE] & job:
-                    left -= 1; sensing[i, 2] |= job
-                    if S[i, SOLO]: dodges[i] -= 1
+                cost = job_cost(job, G)
+                if fitted and left >= cost and p[P_SENSE] & job:
+                    left -= cost; sensing[i, 2] |= job
+                    if S[i, SOLO]: dodges[i] = left // 5; left = dodges[i] * 5
             ew[i, X_LEFT] = left
             ew[i, X_JAMS] = S[i, JAMMER] * G[G_JAM] if sensing[i, 2] & J_JAM and ew[i, X_SENS] >= 0 else 0
             if help_to != TO_GUNNER: lent[i] = 0   # what is left helps the first shot at the enemy
@@ -640,43 +685,13 @@ def fight(seed, S, W, plans, G, out, log):
                 L = note(log, ln, rnd, EV_INIT); L[2] = W[w, W_SHIP]; L[3] = w; L[4] = die; L[5] = W[w, W_INIT]
         rank_into(shooting, inits)
 
-        # ---- missiles move, and those that arrived last round go off
+        # ---- missiles close in
         for k in range(slots[0]):
             t = ms[k, 0]
             if t < 0: continue
             if state[t]:
                 ms[k, 0] = -1; continue
-            if ms[k, 4] and ms[k, 5] - G[G_MOFF] + dfn[t] > 0:   # evaded this round; it comes around again
-                ms[k, 5] = np.random.randint(0, 6); ms[k, 3] -= 1
-                if rec:
-                    note_missile(log, ln, rnd, k, t, ms, M_EVADED if ms[k, 3] > 0 else M_SPENT if ms[k, 8] else M_BLAST, G[G_MOFF], dfn[t])
-                if ms[k, 3] <= 0 and ms[k, 8]: ms[k, 0] = -1      # a parasite has to touch the ship
-                elif ms[k, 3] <= 0:            # out of fuel beside its target: the blast still reaches it
-                    d = damage_done(ms[k, 7], False, 0, 0, tr); ms[k, 0] = -1
-                    if rec:
-                        note_damage(log, ln, rnd, ms[k, 6], t, -1, ms[k, 7], 0, 0, 0, 0, tr, d)
-                    hurt(t, ms[k, 6], d, rnd, S, G, field, bp, dp_lost, dis, state, first_dis, out, log, ln, tr)
-                continue
-            if ms[k, 4] and ew[t, X_DECOY] > 0 and np.random.randint(0, 100) < G[G_DECOY]:
-                ew[t, X_DECOY] = 0             # it takes the decoy instead
-                if rec:
-                    note_missile(log, ln, rnd, k, t, ms, M_FOOLED, G[G_MOFF], dfn[t])
-                ms[k, 0] = -1
-                continue
-            if ms[k, 4]:
-                if rec:
-                    note_missile(log, ln, rnd, k, t, ms, M_HIT, G[G_MOFF], dfn[t])
-                if ms[k, 8]:
-                    ms[k, 0] = -1; out[ms[k, 6], O_MHIT] += 1
-                    strike(ms[k, 6], t, -1, R_HEAVY, ms[k, 8], rnd, S, W, G, bp, dis, state, fx, mfx, first_dis, out, log, ln, tr, rec)
-                    continue
-                d = damage_done(ms[k, 2], False, 0, G[G_MMOD], tr)
-                if rec:
-                    note_damage(log, ln, rnd, ms[k, 6], t, -1, ms[k, 2], 0, 0, 0, G[G_MMOD], tr, d)
-                ms[k, 0] = -1
-                out[ms[k, 6], O_MHIT] += 1
-                hurt(t, ms[k, 6], d, rnd, S, G, field, bp, dp_lost, dis, state, first_dis, out, log, ln, tr)
-                continue
+            if ms[k, 4]: continue
             ms[k, 1] -= G[G_MSPEED]; ms[k, 3] -= 1
             if ms[k, 1] <= 0:
                 ms[k, 1] = 0; ms[k, 4] = 1; ms[k, 5] = np.random.randint(0, 6)
@@ -689,8 +704,6 @@ def fight(seed, S, W, plans, G, out, log):
             else:
                 if rec:
                     note_missile(log, ln, rnd, k, t, ms, M_CLOSER, G[G_MOFF], dfn[t])
-        result = verdict(S, state)
-        if result: break
         retarget(S, state, pos, target)
 
         # ---- maneuver bidding: lowest total first, one tick at a time
@@ -717,22 +730,23 @@ def fight(seed, S, W, plans, G, out, log):
                     step = away if d < want else -away
                     if resisted and (fx[i, F_GRIP] >= 3 or tied(i, pos[i] + step, W, pos, state, fx)): continue
                     cost = 1 if moved[i] < S[i, MOVE] and fx[i, F_GRIP] < 2 else 2
-                    spare = max(0, pilot_sp[i] - (0 if run[i] else p[P_RESERVE]))
-                    if move_sp[i] + spare < cost: continue
-                    if entered[i]:             # it flew into this tick and is about to fly out again
-                        passing = i; break
+                    if pilot_sp[i] + move_sp[i] - (0 if run[i] else p[P_RESERVE]) < cost or moved[i] >= S[i, MOVE] + G[G_PAST]: continue
+                    if cleared[i] == 0:        # leaving a tick that an enemy is in lets both of them fire first
+                        for j in range(ns):
+                            if state[j] == 0 and S[j, SIDE] != S[i, SIDE] and pos[j] == pos[i]: passing = i
+                        if passing >= 0: break
                     a = min(cost, move_sp[i]); move_sp[i] -= a; pilot_sp[i] -= cost - a
                     if rec:
                         L = note(log, ln, rnd, EV_TICK); L[2] = i; L[3] = pos[i]
                     pos[i] += step
-                    moved[i] += 1; busy = True; entered[i] = 0
+                    moved[i] += 1; busy = True; cleared[i] = 0
                     for j in range(ns):
-                        if state[j] == 0 and S[j, SIDE] != S[i, SIDE] and pos[j] == pos[i]: entered[i] = 1
+                        if S[j, SIDE] != S[i, SIDE] and pos[j] == pos[i]: cleared[j] = 0
                     if rec:
                         L[4] = pos[i]; L[5] = cost; L[6] = a; L[7] = pilot_sp[i]; L[8] = move_sp[i]; L[9] = t; L[10] = turn
 
             if passing >= 0:
-                i = passing; entered[i] = 0; off[i] = dfn[i] = 0
+                i = passing; cleared[i] = 1; off[i] = dfn[i] = 0
                 for j in range(ns):
                     if state[j] or S[j, SIDE] == S[i, SIDE] or pos[j] != pos[i]: continue
                     one = min(i, j); dog[one] = np.random.randint(0, 6); off[j] = dfn[j] = 0
@@ -742,29 +756,30 @@ def fight(seed, S, W, plans, G, out, log):
                 # ---- tactical allocation
                 for i in range(ns):
                     if state[i]: continue
-                    sp = pilot_sp[i]; o = 0; f = 0; had = sp
+                    sp = pilot_sp[i] + move_sp[i]; o = 0; f = 0; had = sp
                     if burning[i] and S[i, PILOT_LV] <= 1: sp = 0   # a level 1 pilot can only hang on in a Hard Burn
                     lo, ld = S[i, OFF], S[i, DEF]
                     if fx[i, F_GRIP] >= 3: lo //= 2; ld //= 2          # held fast
                     if fx[i, F_GRIP] == 4: sp = 0                      # its engines are shut down
+                    mo, md = lo + G[G_PAST], ld + G[G_PAST]
                     po = DEFENSE if run[i] else plans[S[i, GROUP], sit[i], P_POST]
                     if po == BALANCED:
                         while True:
                             a, b = o, f
-                            sp, o = spend(sp, min(2 * lo, o + 1), lo, o)
-                            sp, f = spend(sp, min(2 * ld, f + 1), ld, f)
+                            sp, o = spend(sp, min(mo, o + 1), lo, o)
+                            sp, f = spend(sp, min(md, f + 1), ld, f)
                             if a == o and b == f: break
                     elif po == OFFENSE:
                         sp, o = spend(sp, lo, lo, o); sp, f = spend(sp, ld, ld, f)
-                        sp, o = spend(sp, 2 * lo, lo, o); sp, f = spend(sp, 2 * ld, ld, f)
+                        sp, o = spend(sp, mo, lo, o); sp, f = spend(sp, md, ld, f)
                     else:
                         sp, f = spend(sp, ld, ld, f); sp, o = spend(sp, lo, lo, o)
-                        sp, f = spend(sp, 2 * ld, ld, f); sp, o = spend(sp, 2 * lo, lo, o)
+                        sp, f = spend(sp, md, ld, f); sp, o = spend(sp, mo, lo, o)
                     off[i] = o; dfn[i] = f; dog[i] = np.random.randint(0, 6)
                     near = 10**9
                     for j in range(ns):
                         if state[j] == 0 and S[j, SIDE] != S[i, SIDE]: near = min(near, abs(pos[i] - pos[j]))
-                    far[i] = far[i] + 1 if near >= 10 and fx[i, F_GRIP] < 2 else 0
+                    far[i] = far[i] + 1 if near >= G[G_CLEAR] and fx[i, F_GRIP] < 2 else 0
                     if near == 0: touched[i] = 1
                     out[i, O_RSUM] += near; out[i, O_RN] += 1
                     if rec:
@@ -805,7 +820,7 @@ def fight(seed, S, W, plans, G, out, log):
                 for i in range(ns):                    # the sensor operator turns to missiles with any REA left
                     if state[i]: continue
                     for k in range(slots[0]):          # flares, at missiles that would go off next round
-                        left = dodges[i] if S[i, SOLO] else ew[i, X_LEFT]
+                        left = dodges[i] if S[i, SOLO] else ew[i, X_LEFT] // 5
                         if ms[k, 0] != i or not ms[k, 4] or ms[k, 2] < plans[S[i, GROUP], sit[i], P_FLARE] or left <= 0 or flares[i] <= 0: continue
                         spend_rea(i, S, ew, dodges); flares[i] -= 1; out[i, O_FLARE] += 1
                         die = roll(); ease = eased(-dis[i] - fx[i, F_VIRUS] - 2 * fx[i, F_BLIND] - ew[i, X_JAMMED], S[i, SENS_LV]); m = die + S[i, SENS] + G[G_FLARE] + ease - 10
@@ -817,7 +832,7 @@ def fight(seed, S, W, plans, G, out, log):
                     if S[i, ECM] == 0: continue
                     for near in (1, 0):                # then ECM, at the missiles beside the ship before those on their way
                         for k in range(slots[0]):
-                            left = dodges[i] if S[i, SOLO] else ew[i, X_LEFT]
+                            left = dodges[i] if S[i, SOLO] else ew[i, X_LEFT] // 5
                             if ms[k, 0] != i or ms[k, 4] != near or left <= 0: continue
                             spend_rea(i, S, ew, dodges)
                             die = roll(); ease = eased(-dis[i] - fx[i, F_VIRUS] - 2 * fx[i, F_BLIND] - ew[i, X_JAMMED] + G[G_SOFT], S[i, SENS_LV]); m = die + S[i, SENS] + ease - 10
@@ -877,6 +892,15 @@ def fight(seed, S, W, plans, G, out, log):
                             if rec: note_hold(log, ln, rnd, i, w, t, H_REA, 0, 0)
                             continue
                         dodges[i] -= 1; fired[i] = 1
+                    # locking on is a roll to hit at -1 for every 10,000 km. The target's Defense does not matter, but its ECM does
+                    far_off = -(d // 10); jinx = -int(mfx[w, M_JINX] + mfx[w, M_BRIEF] > 0); blur = -fx[i, F_BLIND] if d > 0 else 0
+                    jam = ecm_on(i, t, S, ew); aim = 2 if W[w, W_REA] >= 10 and not S[i, SOLO] else 0; ease = eased(far_off - dis[i] - fx[i, F_VIRUS] + jinx + blur + jam, W[w, W_GUN_LV])
+                    die = roll(); m = die + W[w, W_GUN] + ease + aim - 10
+                    if rec:
+                        L = note(log, ln, rnd, EV_LOCK)
+                        L[2] = i; L[3] = t; L[4] = w; L[5] = d; L[6] = W[w, W_GUN]; L[7] = far_off; L[8] = dis[i] + fx[i, F_VIRUS]; L[9] = jinx; L[10] = blur; L[11] = jam
+                        L[12] = ease; L[13] = aim; L[14] = die; L[15] = m
+                    if m < 0: continue                     # it keeps the missile for another try
                     para = ammo_p[i] > 0                   # parasites go first, to soften the target
                     big = ammo_m[i] > 0 and (when != ROCKETS_FIRST or ammo_r[i] <= 0)
                     if para: ammo_p[i] -= 1; big = True
@@ -925,24 +949,25 @@ def fight(seed, S, W, plans, G, out, log):
                     if W[w, W_REACH] and tr[0] > W[w, W_REACH]:
                         why = H_REACH; best = tr[0]; floor = W[w, W_REACH]; break
                     aim = 0
-                    if not aimed and rea >= 10 and (W[w, W_ROF] - shots == 1 or p[P_GUN] == AIM):
-                        aim = 2
+                    if not aimed and (W[w, W_ROF] - shots == 1 or p[P_GUN] == AIM or rea < 10):
+                        aim = 3 if rea >= 13 else 2 if rea >= 10 else 1 if rea >= 8 else 0
                     floor = max(-10, p[P_MIN] if W[w, W_COOL] or W[w, W_AMMO] else -10)
                     if mod + aim < floor:
                         why = H_POOR; best = mod + aim; break
-                    if aim: rea -= 5; aimed = True
+                    if aim: rea -= (0, 3, 5, 8)[aim]; aimed = True
                     rea -= 5; shots += 1; out[i, O_SHOT] += 1
                     used(w, rnd, W, ready_at, ammo)
                     fooled = ew[t, X_DECOY] > 0 and ew[i, X_SENS] < ew[t, X_DECOY] - 1 and np.random.randint(0, 100) < G[G_DECOY]
                     dodging = dodges[t] > 0 and mod + aim >= -2 and not fooled
                     if S[t, SOLO] and not fired[t] and plans[S[t, GROUP], sit[t], P_SOLO] == FIRE_FIRST: dodging = False
                     if effect == R_TARGETING or effect == R_SYSTEMS: dodging = False      # nobody dodges a signal
+                    use = min(10, charge[i]) if W[w, W_ENERGY] and effect == 0 else 0; charge[i] -= use      # the grid feeds one shot at a time
                     extra = lent[i]; lent[i] = 0          # anything the captain lent goes on the first shot
                     die = roll(); m = die + mod + aim + extra - 10
                     if rec:
                         L = note(log, ln, rnd, EV_SHOT)
                         L[2] = i; L[3] = t; L[4] = w; L[5] = tr[0]; L[6] = W[w, W_GUN]; L[7] = W[w, W_BONUS]; L[8] = off[i]; L[9] = dfn[t]
-                        L[10] = tr[1]; L[11] = tr[2]; L[12] = dis[i] + fx[i, F_VIRUS]; L[13] = tr[3]; L[14] = tr[4]; L[15] = aim; L[16] = die; L[17] = m; L[18] = extra; L[19] = tr[5]; L[20] = tr[6]; L[21] = tr[7]
+                        L[10] = tr[1]; L[11] = tr[2]; L[12] = dis[i] + fx[i, F_VIRUS]; L[13] = tr[3]; L[14] = tr[4]; L[15] = aim; L[16] = die; L[17] = m; L[18] = extra; L[19] = tr[5]; L[20] = tr[6]; L[21] = tr[7]; L[22] = use
                     if fooled:                             # the shot goes at the decoy, and a hit destroys it
                         if m >= 0: ew[t, X_DECOY] = 0
                         if rec:
@@ -966,10 +991,10 @@ def fight(seed, S, W, plans, G, out, log):
                         if ready_at[w] == 10**9: break
                         continue
                     base = W[w, W_DMG] * (4 - weak) // 4
-                    if W[w, W_ENERGY]: base = base * (10 + charge[i]) // 10
+                    base = base * (10 + use) // 10
                     d = damage_done(base, W[w, W_PEN] == 1, S[t, PEN] + field[t], m, tr)
                     if rec:
-                        note_damage(log, ln, rnd, i, t, w, W[w, W_DMG] * (4 - weak) // 4, charge[i] if W[w, W_ENERGY] else 0, W[w, W_PEN], S[t, PEN] + field[t], m, tr, d)
+                        note_damage(log, ln, rnd, i, t, w, W[w, W_DMG] * (4 - weak) // 4, use, W[w, W_PEN], S[t, PEN] + field[t], m, tr, d)
                     hurt(t, i, d, rnd, S, G, field, bp, dp_lost, dis, state, first_dis, out, log, ln, tr)
                     if ready_at[w] == 10**9: break         # that was its last shot for now
                 if solo: dodges[i] = rea // 5
@@ -1070,19 +1095,25 @@ def range_penalty(w, i, km, S, W, ew):
 
 
 @njit(cache=True)
+def ecm_on(i, t, S, ew):
+    """What ship t's ECM takes off ship i's aim: nothing if i's sensor roll was as good."""
+    return -S[t, ECM] if ew[t, X_ECM] >= 0 and ew[i, X_SENS] < ew[t, X_ECM] else 0
+
+
+@njit(cache=True)
 def to_hit(w, i, t, S, W, G, pos, dog, off, dfn, dis, ew, fx, mfx, tr):
     """To-hit modifier. `tr` keeps the working: km, bare range penalty, points the sensor suite
-    took off it, range and disruption after the gunner's level is counted, the ECM penalty, the stealth penalty,
+    took off it, every penalty together after the gunner's level is counted, the ECM penalty, the stealth penalty,
     what a targeting virus takes off, and what hurt sensors take off beyond the same tick."""
     km = abs(pos[i] - pos[t]) * 1000
     if km == 0: km = dog_range(i, t, dog, off, dfn) * 100
     pen = range_penalty(w, i, km, S, W, ew)
     tr[6] = -int(mfx[w, M_JINX] + mfx[w, M_BRIEF] > 0); tr[7] = -fx[i, F_BLIND] if km >= 1000 else 0
-    ease = eased(pen - dis[i] - fx[i, F_VIRUS] + tr[6] + tr[7], W[w, W_GUN_LV])
-    jam = -S[t, ECM] if ew[t, X_ECM] >= 0 and ew[i, X_SENS] < ew[t, X_ECM] else 0
+    jam = ecm_on(i, t, S, ew)
     hide = ew[t, X_HIDE] if km >= 1000 and ew[i, X_SENS] < G[G_LOCK] else 0
+    ease = eased(pen - dis[i] - fx[i, F_VIRUS] + tr[6] + tr[7] - dfn[t] + jam + hide, W[w, W_GUN_LV])      # the gunner's level eases them all
     tr[0] = km; tr[1] = -(km // W[w, W_KM]); tr[2] = pen - tr[1]; tr[3] = ease; tr[4] = jam; tr[5] = hide
-    return W[w, W_GUN] + W[w, W_BONUS] + off[i] - dfn[t] + ease + jam + hide
+    return W[w, W_GUN] + W[w, W_BONUS] + off[i] + ease
 
 
 @njit(cache=True)

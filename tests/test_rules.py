@@ -152,9 +152,11 @@ def test_fuel_burns():
     G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 25
     out = E.simulate(16, 3, S, GUNS, plan(AIM_STOCK, AIM_STOCK)[None], G)[2]
     assert (out[:, E.O_FUEL] == 32).all()              # rounds 11 and 21, as Space Combat p. 9 says
-    burn = [0, 0, 0, 0, E.E_BURN, -10, E.NEVER, 0, 1]; S = with_(S, eng=20)
-    out = E.simulate(16, 3, S, GUNS, plan(burn, AIM_STOCK)[None], G)[2]
-    assert out[0, E.O_FUEL] == 16 * (2 + 7) and out[1, E.O_FUEL] == 32         # and a Hard Burn every 4 rounds
+    burn = [30, 1, 0, 0, E.E_BURN, -10, E.NEVER, 0, 1]; S = with_(S, eng=20)
+    out = E.simulate(16, 0, S, GUNS, plan(burn, AIM_STOCK)[None], G)[2]
+    rows = [e for _, _, e in events(S, GUNS, plan(burn, AIM_STOCK), "pilot", 16, G) if e["ship"] == 0]
+    assert all(e["move_sp"] == 8 for e in rows if e["burning"]) and any(e["burning"] for e in rows)
+    assert out[0, E.O_FUEL] == 32 + sum(e["burning"] for e in rows)       # each burn is +8 for one round, and costs its own fuel
 
 
 def test_overrun_lets_both_ships_fire():
@@ -213,9 +215,15 @@ def test_one_shot_gun_fires_once():
     assert set(per.values()) == {1}
 
 
-def test_flywheel_doubles():
-    # Components p. 5: 10 points to fill, then level + 2, doubling after 15 more points and 20 after that
-    assert [E.flywheel_gives(n, 2) for n in (0, 9, 10, 24, 25, 44, 45, 70)] == [0, 0, 4, 4, 8, 8, 16, 32]
+def test_flywheel_levels():
+    # Space Combat p. 32: levels at 10, 25, 46 and 66 points, each worth +2 on a boost, and no boost while charging
+    assert [E.flywheel_level(n) for n in (0, 9, 10, 24, 25, 45, 46, 65, 66, 200)] == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]
+    S = with_(DUEL, flywheel=1); p = plan(AIM_STOCK, AIM_STOCK); p[0, :, E.P_ENG] = E.E_FLY; p[1, :, E.P_ENG] = E.E_FLY2; seen = set()
+    for f, r, e in events(S, GUNS, p, "engineer"):
+        if e["repairing"] or e["margin"] < 0: continue
+        if e["order"] == E.E_FLY: assert e["gained"] == 0
+        else: assert e["order"] == E.E_BOOST and e["gained"] == 2 + 2 * E.flywheel_level(e["fly"]) and e["fly"] >= (10, 25)[e["ship"]]; seen.add(e["ship"])
+    assert 0 in seen
 
 
 def test_missile_orders_and_flares():
@@ -247,21 +255,22 @@ def watching(jobs, a=AIM_STOCK, b=AIM_STOCK):
 
 def test_each_sensor_job_costs_rea():
     S = with_(DUEL, suite=1, ecm=1, jammer=1, decoys=5)
-    for rea, most in ((4, 0), (5, 1), (10, 2), (15, 3), (20, 4)):
+    cost = lambda e: sum(c for j, c in ((E.J_SUITE, 8), (E.J_ECM, 8), (E.J_JAM, 5), (E.J_DECOY, 5)) if e["jobs"] & j)
+    for rea, most in ((4, 0), (5, 1), (10, 2), (15, 2), (16, 2), (18, 3), (26, 4)):
         rows = [e for _, _, e in events(with_(S, sens_rea=rea), GUNS, watching(15), "sensors")]
-        assert max(bin(e["jobs"]).count("1") for e in rows) == most
+        assert max(bin(e["jobs"]).count("1") for e in rows) <= most and max(map(cost, rows)) <= rea and (rea < 5 or max(map(cost, rows)) > 0)
     assert all(e["jobs"] == E.J_JAM for _, _, e in events(S, GUNS, watching(E.J_JAM), "sensors"))
 
 
 def test_a_lone_pilot_gives_up_shots_for_sensor_work():
-    S = with_(DUEL, solo=1, pilot_rea=15, eng_lv=0, ecm=1); spent = {}
+    S = with_(DUEL, solo=1, pilot_rea=20, eng_lv=0, ecm=1); spent = {}
     for name in ("shot", "dodge"):
         for f, r, e in events(S, GUNS, watching(E.J_ECM), name): spent[f, r, e["ship"]] = spent.get((f, r, e["ship"]), 0) + (2 if e.get("aim") else 1)
     assert max(spent.values()) == 1
 
 
 def test_ecm_and_suite_only_work_when_run():
-    S = with_(DUEL, ecm=2, suite=1); far = [2] + AIM_STOCK[1:]
+    S = with_(DUEL, ecm=2, suite=1, sens_rea=16); far = [2] + AIM_STOCK[1:]
     off = [e for _, _, e in events(S, GUNS, watching(0, far, far), "shot")]; on = [e for _, _, e in events(S, GUNS, watching(3, far, far), "shot")]
     assert all(e["ecm"] == 0 and e["suite"] == 0 for e in off) and any(e["ecm"] == -2 for e in on) and any(e["suite"] == 2 for e in on)
 
@@ -294,8 +303,9 @@ def test_stealth_hull_needs_a_lock():
     assert seen == {True, False}
     assert all(sensed[f, r, 1] >= 4 for f, r, e in events(S, W, p, "launch") if e["distance"] > 0)
     assert any(e["reason"] == E.H_LOCK for _, _, e in events(S, W, p, "hold"))
-    burn = [2, 0, 0, 0, E.E_BURN] + AIM_STOCK[5:]; S[0, E.ENG] = 30                # a ship that is always burning is always seen
-    assert all(e["hide"] == 0 for _, _, e in events(S, GUNS, plan(burn, far), "shot"))
+    burn = [13, 0, 0, 0, E.E_BURN] + AIM_STOCK[5:]; S[0, E.ENG] = 30                # a ship that is burning is always seen
+    lit = {(f, r) for f, r, e in events(S, GUNS, plan(burn, far), "pilot") if e["ship"] == 0 and e["burning"]}
+    assert lit and all(e["hide"] == 0 for f, r, e in events(S, GUNS, plan(burn, far), "shot") if (f, r) in lit)
 
 
 def test_ecm_can_blind_a_missile():
@@ -305,9 +315,9 @@ def test_ecm_can_blind_a_missile():
     for f, r, e in tries: per[f, r] = per.get((f, r), 0) + 1
     assert max(per.values()) <= 2
     out = E.simulate(60, 0, S, W, p[None], E.DEFAULT_SETTINGS)[2]; assert out[0, E.O_SOFT] == sum(e["margin"] >= 4 for _, _, e in tries)
-    p[:, :, E.P_SENSE] = E.J_ECM; per = {}
+    p[:, :, E.P_SENSE] = E.J_ECM; per = {}; S[:, E.SENS_REA] = 13
     for f, r, e in events(S, W, p, "softkill"): per[f, r] = per.get((f, r), 0) + 1
-    assert max(per.values()) == 1                                    # running ECM against guns uses half the operator's REA
+    assert max(per.values()) == 1                                    # running ECM against guns takes 8 of the operator's 13 REA
 
 
 # ---- round 5: resisted attacks ------------------------------------------------------
@@ -355,7 +365,7 @@ def test_held_ship_cannot_move_as_the_table_says():
     for f, r, e in events(TOUGH, W, p, "allocate", G=SHORT):
         if e["ship"] == 1 and (f, r) in held:
             level = held[f, r]["level"]; levels.add(level)
-            if level == 3: assert e["offense"] <= 4 and e["defense"] <= 4           # twice half of its limits of 4
+            if level == 3: assert e["offense"] <= 7 and e["defense"] <= 7           # 5 past half of its limits of 4
             if level == 4: assert e["offense"] == e["defense"] == 0
             if level >= 2: assert e["far"] == 0
     assert levels == {1, 2, 3, 4}
@@ -432,3 +442,78 @@ def test_parasite_missile_disrupts_instead_of_damaging():
     S = DUEL.copy(); S[0, E.PARASITES] = 2; W = GUNS.copy(); W[1, E.W_LAUNCH] = 1; p = plan(LASTING, LASTING); p[:, :, E.P_PD] = 10**9
     rows = events(S, W, p, "resist"); assert rows and all(e["gun"] == -1 and e["effect"] == E.R_HEAVY and e["intensity"] == 4000 for _, _, e in rows)
     assert not [e for _, _, e in events(S, W, p, "damage") if e["gun"] < 0] and all(e["parasite"] == 1 for _, _, e in events(S, W, p, "launch"))
+
+
+# ---- the December 2026 space combat book ----------------------------------------------
+def test_damage_table_for_badly_hurt_ships():
+    # p. 20: at Critical Structural Damage a hit for a third of DP is a Critical roll; from Major on, every roll takes -2
+    tr = np.zeros(8, np.int64)
+    for hit_, taken, row in ((100, 6000, 1), (2000, 6000, 2), (6000, 6000, 2), (100, 11000, 2), (2000, 11000, 3), (100, 2000, 1), (6000, 2000, 2)):
+        E.wound_disruption(hit_, 5333, taken, 2, tr); assert tr[2] == row and tr[4] == tr[3] + 2 - 10 - (2 if taken >= 5333 else 0)
+
+
+def test_gunner_level_eases_defense_too():
+    ew = np.zeros((2, len(E.X)), np.int64); ew[:, [E.X_SUITE, E.X_ECM]] = -99; z = np.zeros(2, np.int64)
+    aim = lambda w, i, d: E.to_hit(w, i, 1 - i, DUEL, GUNS, E.DEFAULT_SETTINGS, z + [0, 1], z, z, z + d, z, ew, np.zeros((2, 4), np.int64), np.zeros((4, 3), np.int64), np.zeros(8, np.int64))
+    W = GUNS.copy()
+    assert aim(0, 0, 0) == 4 - 1 and aim(0, 0, 2) == 4 - 3                       # range 4 and Defense 2, less 3 for level 3
+    assert aim(2, 1, 2) == 3 - 4 - 2
+    near = lambda d: E.to_hit(0, 0, 1, DUEL, GUNS, E.DEFAULT_SETTINGS, z, z, z, z + d, z, ew, np.zeros((2, 4), np.int64), np.zeros((4, 3), np.int64), np.zeros(8, np.int64))
+    assert near(3) == 3                                                          # Defense 3 also opens the range to 300 km, for another -1
+
+
+def test_engine_points_buy_offense_and_nothing_goes_past_the_limit_by_more_than_five():
+    S = with_(DUEL, pilot=30, eng=30); p = plan([0, 0, 0, 0, 1, -10, E.NEVER, 0, 1], [0, 1, 0, 0, 1, -10, E.NEVER, 0, 1])
+    rows = [e for _, _, e in events(S, GUNS, p, "allocate")]; assert max(e["offense"] for e in rows if e["ship"] == 0) == 8 and max(e["defense"] for e in rows if e["ship"] == 1) == 9
+    moved = {}
+    for f, r, e in events(S, GUNS, plan([30, 1, 0, 0, 1, -10, E.NEVER, 0, 1], AIM_STOCK), "tick"): moved[f, r, e["ship"]] = moved.get((f, r, e["ship"]), 0) + 1
+    assert max(v for (f, r, i), v in moved.items() if i == 0) == 3 + 5 and max(v for (f, r, i), v in moved.items() if i == 1) == 4 + 5
+    S = with_(DUEL, pilot=-30, eng=30, eng_lv=3); S[:, E.PILOT_LV] = 2                # a pilot who makes nothing still has the engineer's points
+    G = SHORT.copy(); G[E.G_START] = 0
+    assert {e["offense"] for _, _, e in events(S, GUNS, plan(AIM_STOCK, AIM_STOCK), "allocate", G=G) if e["ship"] == 0} == {0, 3}       # 0 while the engineer is repairing
+
+
+def test_escape_takes_eleven_ticks():
+    S = with_(DUEL, dp=10**8); S[0, E.GOAL] = E.ESCAPE
+    for gap, away in ((10, False), (11, True)):
+        G = SHORT.copy(); G[E.G_START] = gap; p = plan([gap, 1, 0, 0, 0, -10, E.NEVER, 0, 1], [gap, 1, 0, 0, 0, -10, E.NEVER, 0, 1])
+        assert bool(events(S, GUNS, p, "escape", G=G)) == away
+
+
+def test_leaving_an_enemys_tick_draws_fire():
+    S = with_(DUEL, dp=10**8); G = SHORT.copy(); G[E.G_START] = 0; p = plan([30, 1, 0, 0, 1, -10, E.NEVER, 0, 1], AIM_STOCK)
+    left = {(f, r) for f, r, e in events(S, GUNS, p, "tick", G=G) if e["ship"] == 0}; passed = {(f, r) for f, r, e in events(S, GUNS, p, "overrun", G=G) if e["ship"] == 0}
+    assert {x for x in left if x[1] == 1} and {x for x in left if x[1] == 1} <= passed
+    fired = {}
+    for f, r, e in events(S, GUNS, p, "shot", G=G): fired[f, r, e["gun"]] = fired.get((f, r, e["gun"]), 0) + 1
+    assert max(fired.values()) <= 2
+
+
+def test_missiles_lock_on_first_and_go_off_before_anyone_rolls():
+    S = with_(DUEL, missiles=4); W = GUNS.copy(); W[[1, 3], E.W_LAUNCH] = 1; p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_PD] = 10**9
+    locks = events(S, W, p, "lock"); fired = {(f, r, e["gun"]) for f, r, e in events(S, W, p, "launch")}
+    assert fired == {(f, r, e["gun"]) for f, r, e in locks if e["margin"] >= 0} and any(e["margin"] < 0 for _, _, e in locks)
+    went = 0
+    for f in range(40):
+        log = E.new_log(20000); _, _, n, _ = E.fight(f, S, W, p, E.DEFAULT_SETTINGS, np.zeros((2, len(E.OUT)), np.int64), log); rolled = set()
+        for row in log[:n]:
+            if row[1] == E.EV_PILOT: rolled.add(row[0])
+            if row[1] == E.EV_MISSILE and row[6] == E.M_HIT: assert row[0] not in rolled; went += 1
+    assert went > 10
+
+
+def test_capacitor_grid_stores_twenty_and_feeds_one_shot_at_a_time():
+    S = with_(DUEL, capacitor=1, eng=12); W = GUNS.copy(); W[:, E.W_ENERGY] = 1; p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_ENG] = E.E_WEAPON; held = {}
+    for f in range(40):
+        log = E.new_log(20000); _, _, n, _ = E.fight(f, S, W, p, SHORT, np.zeros((2, len(E.OUT)), np.int64), log); grid = [0, 0]
+        for row in log[:n]:
+            e = dict(zip(E.EVENTS[list(E.EVENTS)[row[1]]].split(), row[2:].tolist()))
+            if row[1] == E.EV_ENGINEER: assert grid[e["ship"]] <= e["charge"] <= 20; grid[e["ship"]] = e["charge"]; held[e["charge"]] = 1
+            if row[1] == E.EV_SHOT: assert e["charge"] == min(10, grid[e["ship"]]); grid[e["ship"]] -= e["charge"]
+    assert 20 in held
+
+
+def test_aim_costs_what_the_book_says():
+    for rea, most in ((8, 1), (10, 2), (13, 3)):
+        W = GUNS.copy(); W[:, E.W_REA] = rea; W[:, E.W_ROF] = 1
+        assert {e["aim"] for _, _, e in events(DUEL, W, plan(AIM_STOCK, AIM_STOCK), "shot")} == {most}

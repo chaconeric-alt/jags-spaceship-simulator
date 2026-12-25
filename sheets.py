@@ -7,7 +7,7 @@ import engine as E
 EFFECTS = {n.lower(): k for k, n in enumerate(E.EFFECTS)}      # what the Effect column on the Weapons tab may say
 SEARCH_DRONE = 2                                # added to every Sensor Ops roll
 POST = {"offense": 0, "defense": 1, "balanced": 2}
-ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weapons": 5}
+ENG = {"none": 0, "boost": 1, "hard burn": 2, "flywheel": 3, "shields": 4, "weapons": 5, "flywheel 2": 6}
 GOALS = {"cripple": E.CRIPPLE, "escape": E.ESCAPE, "board": E.BOARD, "cripple or run": E.CRIPPLE_OR_RUN}
 
 
