@@ -74,6 +74,8 @@ Weapons and hulls each have a class: Pinnace, Sloop, Clipper, Galleon, Cruiser o
 
 Test them with `python simulate.py checks "Ships and Battle Setup.xlsx" --only "Weapon classes"`, and price a class's weapons with `python simulate.py price "Ships and Battle Setup.xlsx" --ship "Gun Clipper"`. The price target grows with the price of the ship. Armor, shields and engine upgrades cost and do the same on every hull, so they are worth much less on a big ship.
 
+For the same money, small ships beat one bigger ship up to the Clipper (4 Pinnaces beat a Gun Clipper 98% of the time). From the Galleon up it turns around: 5 Gun Clippers beat a Gun Galleon 14% of the time, and 5 Gun Galleons beat a Gun Behemoth 2%.
+
 ## Larger ships and stations
 
 The Hulls tab says what is a station, how far it may move and which component can be aimed at. An exposed component is at -6 to hit and has its own armor and DP. Losing it is permanent. Up to three batteries can fire at a station, and any number at a large station, where a ship lets only one battery at a time fire at it.

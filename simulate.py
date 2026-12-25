@@ -200,7 +200,8 @@ def price(book, args):
     rows = []; path = None
     todo = [("Stock ship", 0, 0, 1, {})] + list(candidates(book, base))
     per = PER_POINT          # a bigger class pays in proportion to the price of a ship with its basic guns
-    if book.size(book.weapons[book.ships[base]["Weapon 1"]]): per *= sheets.num(book.ships[base]["Total price"]) / 12000
+    if book.size(book.weapons[book.ships[base]["Weapon 1"]]): 
+        s = book.ships[base]; per *= (sheets.num(s["Total price"]) if s["Hull $"] else 6 * sheets.num(s["Weapons $"])) / 12000      # where the book gives a hull no price, basic guns are a sixth of the ship, as on a Pinnace
     if args.only: todo = [t for t in todo if args.only.lower() in t[0].lower()]
     print(f"Each version of {base} fights the stock version, both flown as well as the simulator can.")
     for what, now, old, qty, change in todo:
