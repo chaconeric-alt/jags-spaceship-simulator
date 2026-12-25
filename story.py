@@ -176,8 +176,7 @@ class Story:
         if e["repairing"]:
             ship["dis"] = e["dis"]
             head = f"{n}'s engineer repairs {e['fixed']} disruption, {e['dis']} left" if e["fixed"] else f"{n}'s engineer fails to repair any disruption"
-            rate = int(self.G[E.G_DC]) * 3 if level >= 4 else int(self.G[E.G_DC]) + (3 if level == 3 else 0)
-            lines.append(f"Damage Control rating {rate}: each success point up to {rate} repairs 1, and each 2 after that repair 1. Disruption does not affect this roll.")
+            lines.append("Each success point repairs 1 disruption. Disruption does not affect this roll.")
         elif e["order"] == E.E_NONE:
             head = f"{n}'s engineer stands by"; r = []
         elif not ok:

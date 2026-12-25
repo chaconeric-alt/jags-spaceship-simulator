@@ -190,6 +190,14 @@ def test_disruption_makes_boosting_harder_but_not_repairs():
     assert any(e["before"] and not e["repairing"] for e in rows) and any(e["repairing"] for e in rows)
 
 
+def test_each_success_point_repairs_one():
+    for level in (1, 3, 4):
+        S = DUEL.copy(); S[:, E.ENG] = 6; S[:, E.ENG_LV] = level
+        rows = [e for _, _, e in events(S, GUNS, plan(AIM_STOCK, AIM_STOCK), "engineer") if e["repairing"]]
+        assert any(e["fixed"] > 7 for e in rows)            # past what a Damage Control rating used to allow
+        assert all(e["fixed"] == min(max(0, e["margin"]), e["fixed"] + e["dis"]) for e in rows)
+
+
 def test_assistant_repairs_by_level_or_adds_level():
     S = with_(DUEL, asst=4, asst_lv=2, flywheel=1); fly = [0, 0, 0, 0, E.E_FLY, -10, E.NEVER, 0, 1]
     rows = [e for _, _, e in events(S, GUNS, plan(fly, fly), "assistant")]

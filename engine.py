@@ -64,13 +64,13 @@ SITUATIONS = 12
 # ---- game settings ------------------------------------------------------------
 SETTINGS = ("start", "max_rounds", "structure", "win_board_by", "missile_range", "missile_speed",
             "missile_penalty", "missile_mod", "missile_fuel", "missile_dmg", "rocket_dmg",
-            "damage_control", "start_charged", "missile_offense", "missile_blast", "rocket_blast",
+            "start_charged", "missile_offense", "missile_blast", "rocket_blast",
             "missile_targeting", "flare_bonus", "soft_kill", "jam_step", "stealth_lock", "stealth_mod", "decoy_odds",
             "protection", "parasite_intensity", "grip_cost", "burn_rounds", "escape_ticks", "past_limit", "suite_rea")
 (G_START, G_MAX, G_STRUCT, G_BOARD, G_MRANGE, G_MSPEED, G_MPEN, G_MMOD, G_MFUEL, G_MDMG,
- G_RDMG, G_DC, G_CHARGED, G_MOFF, G_MBLAST, G_RBLAST, G_MTARGET, G_FLARE,
+ G_RDMG, G_CHARGED, G_MOFF, G_MBLAST, G_RBLAST, G_MTARGET, G_FLARE,
  G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP, G_BURN, G_CLEAR, G_PAST, G_SUITE) = range(len(SETTINGS))
-DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 4, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2, 1, 11, 5, 8], np.int64)
+DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2, 1, 11, 5, 8], np.int64)
 
 # Damage multipliers by (roll + modifier), JAGS core p. 59.
 IMP = np.array([0, .1, .25, .25, 1/3, 1/3, .5, .5, .7, .7, .8, .8, .9, 1, 1, 1.1, 1.2, 1.2,
@@ -585,10 +585,7 @@ def fight(seed, S, W, plans, G, out, log):
                     L = note(log, ln, rnd, EV_FREE)
                     L[2] = i; L[3] = what; L[4] = which; L[5] = die; L[6] = S[i, ENG]; L[7] = before; L[8] = ease; L[9] = extra; L[10] = m; L[11] = stuck; L[12] = left
             elif repairing:
-                rate = G[G_DC] * 3 if S[i, ENG_LV] >= 4 else G[G_DC] + 3 if S[i, ENG_LV] == 3 else G[G_DC]
-                fixed = min(m, rate) + max(0, m - rate) // 2    # half value above the rating
-                if S[i, ENG_LV] >= 4 and dis[i] <= 4: fixed = 4   # no roll needed
-                fixed = max(0, fixed)
+                fixed = max(0, m)                    # each success point repairs 1
                 if fixed > 0:
                     fixed = min(fixed, dis[i]); dis[i] -= fixed
             elif m >= 0:
