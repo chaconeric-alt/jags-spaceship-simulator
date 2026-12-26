@@ -46,7 +46,7 @@ class App:
         """What the page shows for one ship."""
         b = self.book
         guns = []
-        for k in range(1, 5):
+        for k in sheets.SLOTS:
             x = "" if k == 1 else f"#{k}"; w = s.get(f"Weapon {k}")
             if not w or w not in b.weapons: continue
             q = b.weapons[w]
@@ -74,7 +74,7 @@ class App:
             crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=dict(one("Sensor Ops"), rea=num(c.get("Sensor Ops REA"), 10)), gunners=each,
                               captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
-        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
+        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), converge=bool({"G_LINE", "G_TRACK"} & {sheets.RULES[k][0] for k, v in b.rules.items() if num(v)}), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
 
     def parts(self):
         """Everything a ship can be built from, with its price."""
@@ -160,6 +160,7 @@ class App:
     def design(self, q):
         """A design worked out: statistics, price, and what sets it apart from the ship it is compared with."""
         b = self.book
+        if b.by_class: raise Problem("The ships spreadsheet in use prices upgrades by the class of the hull, which the designer cannot work out yet. Change a copy of the ship on the spreadsheet's Ships tab instead.")
         if q.get("copy") is not None:
             if q["copy"] not in b.ships: raise Problem("That ship is no longer in the list.")
             d = D.from_ship(b, q["copy"])
@@ -256,6 +257,8 @@ class App:
         G = self.book.settings()
         G[E.G_START] = whole(ask.get("start", 10), 0, 40, "Starting distance"); G[E.G_MAX] = whole(ask.get("max_rounds", 100), 1, 500, "The round limit")
         G[E.G_CHARGED] = int(bool(ask.get("charged")))
+        if ask.get("converge") is not None:       # the page decides, whatever the spreadsheet's Rules tab says
+            for setting in (E.G_LINE, E.G_TRACK): G[setting] = (G[setting] or 3) if ask["converge"] else 0
         return np.array(S, np.int64), np.array(W, np.int64).reshape(-1, len(E.MOUNT)), G, names, guns, forced
 
     def ask(self, q):
