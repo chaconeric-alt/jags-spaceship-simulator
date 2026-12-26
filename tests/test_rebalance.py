@@ -1,6 +1,7 @@
 """Checks the draft rebalance: converging courses, hardpoint sizes, missile packs, torpedoes, point defense and missile screens."""
 import os, sys
 import numpy as np
+import openpyxl
 import pytest
 HERE = os.path.join(os.path.dirname(__file__), ".."); sys.path.insert(0, HERE)
 import engine as E, sheets, story, tactics as T
@@ -178,3 +179,10 @@ def test_there_is_a_stock_ship_for_every_hull():
         assert not BOOK.problems(n) and len(guns) == sum(sizes.values())      # a gun of its own size in every hardpoint
         assert all(w.startswith("Autocannon") and sizes[BOOK.size(BOOK.weapons[w])] == guns.count(w) for w in guns)
         assert sheets.num(s["Total price"]) == sheets.num(hull["Price"]) + sum(sheets.num(BOOK.weapons[w]["Price"]) for w in guns)
+
+
+def test_hull_hardening_changes_with_every_hull():
+    wb = openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx")); rows = [r for r in wb["Upgrades"].iter_rows(min_row=2, values_only=True) if r[2] == "Hull hardening"]
+    assert {(r[3], r[8]) for r in rows} == {(1, .12), (2, .25), (3, .39)} and len(rows) == 21 and not any(r[4] for r in rows)      # a share of the hull's price, and no price for a class
+    head = [c.value for c in wb["Ships"][2]]; price, hull = head.index("Upgrades $"), openpyxl.utils.get_column_letter(head.index("Hull $") + 1)
+    for r in range(3, 3 + len(BOOK.ships)): assert f"ROUND(${hull}{r}*IFERROR(INDEX(Upgrades!$I$2:$I$200" in wb["Ships"][r][price].value.replace(" ", "")
