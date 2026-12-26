@@ -80,6 +80,7 @@ class Story:
             if n < size: break
             size *= 4
         self.source = self.phase = 0; self.steps = []; self.problems = []; self.missiles = {}; self.jinx = {}; self.weak = {}
+        self.struck = [set() for _ in self.names]      # the crew and cargo hits each ship has taken
         self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0, virus=0, grip=0, blind=0, fire=0, engine=0, hull=0, lasting=0, dock=0) for _ in self.names]
         rows = [(int(r[0]), NAMES[r[1]], dict(zip(COLUMNS[NAMES[r[1]]], (int(x) for x in r[2:])))) for r in log[:n]]
         i = 0; self.round = 0; self.order = []
@@ -372,13 +373,14 @@ class Story:
         elif k == E.Y_LIFE: head = f"{n}'s life support fails"; lines.append("Batteries last 100 hours, so it makes no difference to the fight.")
         elif k == E.Y_GUNS: head = f"{n} loses " + (self.gun(e["gun"]) + (" and the rest of its battery" if self.battery_mates(e["gun"]) else "") if e["gun"] >= 0 else "no more guns"); lines.append("The firing captain chooses the weapon. The engineer can restart it with 15 success points.")
         elif k == E.Y_SENSORS: head = f"{n}'s sensors and computers fail: -{e['detail']} on every shot"; lines.append("The engineer can restart them with 30 success points.")
-        if k == E.Y_HULL or k == E.Y_CREW and e["hazard_mod"] < e["mod"]:
+        if k == E.Y_HULL or k == E.Y_CREW and {E.Y_CREW, E.Y_CARGO} <= self.struck[i]:      # with both gone, a hit there reaches the hull
             ship["hull"] += 1; lines.append("Every maneuver limit drops to -1, and none can go past 4.")
             if k == E.Y_HULL: head = f"{n}'s hull is badly damaged"
         if e["hazard_dice"]:
             lines.append(f"Hazard roll: 1d6 is {e['hazard_dice']}, and {e['hazard_mod']} makes {e['hazard_dice'] + e['hazard_mod']}. Below 0 starts a fire or a radiation leak.")
             if e["hazard"] == 1: ship["fire"] += e["amount"]; head += ", and a fire starts"; lines.append(f"The fire does {e['amount']:,} base damage each round, a quarter of the weapon's, until it is put out.")
             elif e["hazard"] == 2: head += ", and radiation leaks"; lines.append(f"The leak has Intensity {e['amount']}.")
+        if k in (E.Y_CREW, E.Y_CARGO): self.struck[i].add(k)
         self.add(self.phase, "failure", i, head, [], lines, "end" if e["state"] == 1 else "bad")
 
     def battery_mates(self, w):

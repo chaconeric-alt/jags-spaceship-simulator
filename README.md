@@ -58,7 +58,7 @@ Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a t
 
 ## The rebalance draft
 
-`Rebalance draft.xlsx` holds a proposed set of hulls, weapons and prices with hardpoint sizes, missile packs, torpedoes and point defense. Open it with **Load a ships spreadsheet** to try it. It has one stock ship for each hull, with the standard autocannon in every hardpoint, to copy and vary. Nothing in it changes the usual ships. [What the draft rules do](docs/studies.md#draft-rules-converging-courses-hardpoint-sizes-and-missile-packs) lists them. Tick **Converging courses** under the ships to use its time rule with any ships.
+`Rebalance draft.xlsx` holds a proposed set of hulls, weapons and prices with hardpoint sizes, missile packs, torpedoes and point defense. Open it with **Load a ships spreadsheet** to try it. It has one stock ship for each hull, with the standard autocannon in every hardpoint, to copy and vary. Nothing in it changes the usual ships. Its Changes tab lists what differs from the first version, which is kept as [the original numbers](docs/rebalance/Rebalance%20draft,%20original%20numbers.xlsx). [What the draft rules do](docs/studies.md#draft-rules-converging-courses-hardpoint-sizes-and-missile-packs) lists them. Tick **Converging courses** under the ships to use its time rule with any ships.
 
 ## Files
 
