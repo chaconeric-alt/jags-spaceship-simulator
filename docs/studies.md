@@ -29,7 +29,7 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 
 ## Draft rules: converging courses, hardpoint sizes and missile packs
 
-These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has ships, weapons and prices made for them.
+These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off.
 
 - **Converging courses:** from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
 - **Getting away:** the line has no ends while any ship is trying to escape or has broken off, or in a fight with a space station. Without that no ship could ever get 11 ticks clear.

@@ -117,7 +117,7 @@ def test_the_rebalance_draft_loads():
     old = A.book
     try:
         A.book = app.sheets.Book(os.path.join(app.HERE, "Rebalance draft.xlsx")); d = A.data()
-        assert d["converge"] is True and not any(s["problems"] for s in d["ships"])
-        assert A.arrays([ship("Drekar, guns", 2)], [ship("Pinnace, beams")], dict(converge=False))[2][E.G_LINE] == 0
-        with pytest.raises(app.Problem, match="designer"): A.design(dict(copy="Pinnace, guns"))
+        assert d["converge"] is False and not any(s["problems"] for s in d["ships"])
+        assert A.arrays([ship("Stock Drekar", 2)], [ship("Stock Pinnace")], dict(converge=True))[2][E.G_LINE] == 3
+        with pytest.raises(app.Problem, match="designer"): A.design(dict(copy="Stock Pinnace"))
     finally: A.book = old

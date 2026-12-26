@@ -6,7 +6,19 @@ HERE = os.path.join(os.path.dirname(__file__), ".."); sys.path.insert(0, HERE)
 import engine as E, sheets, story, tactics as T
 
 BOOK = sheets.Book(os.path.join(HERE, "Rebalance draft.xlsx"))
-G = BOOK.settings()
+G = BOOK.settings(); G[[E.G_LINE, E.G_TRACK]] = 3      # converging courses are off in the draft, and on for these tests
+LOADS = {"guns": ("Autocannon", "Autocannon"), "beams": ("Laser", "Ion caster"), "brawl": ("Rail gun", "Plasma maul"), "missile": ("Missile Pack", "Autocannon"), "torpedo": ("Torpedo Tube", "Autocannon")}
+
+
+def fitted(name):
+    """A stock ship and what to change on it, from a name such as "Pinnace, missile": its guns by turns of the load's two weapons, and some point defense."""
+    hull, load = name.split(", "); ship = f"Stock {hull}"; s = BOOK.ships[ship]; change = {}; guns = {}
+    for k, w in enumerate(BOOK.gun_names(ship)): w = f"{LOADS[load][k % 2]} {w[-1]}"; guns[w] = guns.get(w, 0) + 1
+    guns["Point Defense Turret"] = max(1, sheets.num(BOOK.hulls[hull]["Point defense turrets"]) // 2)
+    for k in sheets.SLOTS:
+        x = "" if k == 1 else f"#{k}"; w, q = list(guns.items())[k - 1] if k <= len(guns) else (None, None)
+        change.update({f"Weapon {k}": w, "Qty" + x: q, "Battery" + x: 0})
+    return ship, change
 
 
 def fleet(a, b, goals=(E.CRIPPLE, E.CRIPPLE), change=({}, {})):
@@ -14,7 +26,8 @@ def fleet(a, b, goals=(E.CRIPPLE, E.CRIPPLE), change=({}, {})):
     S, W, names, guns = [], [], [], []
     for side, ships in enumerate((a, b)):
         for n in ships:
-            row, g = BOOK.ship(n, "Everyday crew", side, side, goals[side], len(S), change[side]); S.append(row); W += g; names.append(f"{n} {len(S)}"); guns += BOOK.gun_names(n)
+            ship, fit = fitted(n); fit.update(change[side]); row, g = BOOK.ship(ship, "Everyday crew", side, side, goals[side], len(S), fit)
+            S.append(row); W += g; names.append(f"{n} {len(S)}"); guns += BOOK.gun_names(ship, {**BOOK.ships[ship], **fit})
     return np.array(S, np.int64), np.array(W, np.int64), names, guns
 
 
@@ -150,15 +163,18 @@ def test_hardpoint_sizes():
 
 
 def test_what_fits():
-    def wrong(ship, **k): return BOOK.problems(ship, {**BOOK.ships[ship], **{c.replace("_", " "): v for c, v in k.items()}})
-    for n in BOOK.ships: assert not BOOK.problems(n), n
-    assert not wrong("Pinnace, guns", Weapon_1="Autocannon C", Qty=1)                       # two alike join for one a size up
-    assert not wrong("Pinnace, guns", Weapon_1="Autocannon A", Qty=4)                       # and each may split in two
-    assert wrong("Pinnace, guns", Weapon_1="Autocannon A", Qty=5)
-    assert any("too big" in x for x in wrong("Pinnace, guns", Weapon_1="Autocannon D", Qty=1))
-    assert any("point defense" in x for x in wrong("Pinnace, guns", **{"Qty#2": 3}))
+    def wrong(**k): return BOOK.problems("Stock Pinnace", {**BOOK.ships["Stock Pinnace"], **{c.replace("_", " "): v for c, v in k.items()}})
+    assert not wrong(Weapon_1="Autocannon C", Qty=1)                       # two alike join for one a size up
+    assert not wrong(Weapon_1="Autocannon A", Qty=4)                       # and each may split in two
+    assert wrong(Weapon_1="Autocannon A", Qty=5)
+    assert any("too big" in x for x in wrong(Weapon_1="Autocannon D", Qty=1))
+    assert any("point defense" in x for x in wrong(**{"Weapon 2": "Point Defense Turret", "Qty#2": 3}))
 
 
-def test_prices_in_the_draft():
-    price = lambda n: sheets.num(BOOK.ships[n]["Total price"])
-    assert (price("Pinnace, guns"), price("Drekar, guns"), price("Schooner, guns"), price("Clipper, brawl")) == (14700, 8050, 29400, 65400)
+def test_there_is_a_stock_ship_for_every_hull():
+    assert set(BOOK.ships) == {f"Stock {h}" for h in BOOK.hulls}
+    for n, s in BOOK.ships.items():
+        hull = BOOK.hulls[s["Hull"]]; guns = BOOK.gun_names(n); sizes = BOOK.hardpoints(hull)
+        assert not BOOK.problems(n) and len(guns) == sum(sizes.values())      # a gun of its own size in every hardpoint
+        assert all(w.startswith("Autocannon") and sizes[BOOK.size(BOOK.weapons[w])] == guns.count(w) for w in guns)
+        assert sheets.num(s["Total price"]) == sheets.num(hull["Price"]) + sum(sheets.num(BOOK.weapons[w]["Price"]) for w in guns)
