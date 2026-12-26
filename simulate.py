@@ -166,7 +166,7 @@ def candidates(book, base):
     n, (p, f) = next((n, v) for n, v in book.shields.items() if v[1])
     g = book.gear
     yield f"{n} with recharge", p + g["Shield Recharge Module"], 0, 1, {"Power Field": f, "Shield Recharge": "Yes"}
-    yield "MIL Hardening (20% of DP)", g["MIL Hardening"], 0, 1, {"Buffer Points": sheets.num(s["DP"]) // 5}
+    yield "MIL Hardening (20% of DP)", book.hardening(s["Hull"]), 0, 1, {"Buffer Points": sheets.num(s["DP"]) // 5}
     for c, n in (("Move limit", "Move +1"), ("Off limit", "Offense +1"), ("Def limit", "Defense +1")):
         yield n, book.plus_one, 0, 1, {c: sheets.num(s[c]) + 1}
     yield "Sensor Suite", g["Sensor Suite"], 0, 1, {"Sensor Suite": "Yes"}

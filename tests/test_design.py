@@ -55,6 +55,12 @@ def test_book_prices():
     assert [cost(**{f: True}) for f in ("grappler", "penetrator", "guard")] == [200, 200, 200] and cost(marines=4) == 400
 
 
+def test_hardening_costs_half_the_hull():
+    cost = lambda hull: D.row(B, {**D.blank(B, hull), "hardening": True})["Equipment $"]
+    assert [cost(h) for h in ("Karve x2", "Pinnace", "Cargo Hauler", "Clipper", "Galleon", "Corvette")] == [1400, 5000, 6000, 20000, 100000, 0]      # the book has no price for a Corvette
+    assert D.lines(B, {**D.blank(B, "Clipper"), "hardening": True})["hardening"][2] == 20000
+
+
 def test_a_design_survives_the_sheet():
     d = D.clean(B, variant(name="Raid & <Run>", rig=True, nitro=2, lux=True, extra1=1, canister=True, flares=3, decoys=2, jammer=2, stealth=True, firewall=True, slick=True, shielding=True, drone=True, parasites=2, grappler=True, penetrator=True, guard=True, marines=3, guns=[dict(weapon="Plasma Maul", battery=0), dict(weapon="Missile Tube", battery=1)], missiles=4, notes="For Tuesday."))
     r = D.row(B, d); raw = D.write(RAW, d["name"], r); b = sheets.Book(io.BytesIO(raw))

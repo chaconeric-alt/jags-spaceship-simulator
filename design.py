@@ -112,10 +112,13 @@ def worked_out(book, s):
     used = sum(q * num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)) for w, n, q in guns); have = num(hull["Hardpoints"]) + a + b
     r = {"DP": num(hull["DP"]), "Minor wound at": num(hull["DP"]) / 3, "Armor DR": dr, "PEN Def": pen, "Power Field": field, **{f"{c} limit": num(hull[m]) + up[c] for c, m in LIMITS.values()},
          "Hull $": num(hull["Price"]), "Weapons $": sum(q * num(w["Price"]) for w, _, q in guns), "Defenses $": armor + shield, "Engines $": sum(book.points[n] for n in up.values()),
-         "Equipment $": sum(book.gear.get(g, 0) for c, g in GEAR.values() if s.get(c) == "Yes") + num(s.get("Nitro charges")) * book.gear["Nitro charge"] + book.ecm[num(s.get("ECM level"))] + book.jammer[num(s.get("Jammer level"))] + num(s.get("Marines")) * book.gear.get("Marine", 0),
+         "Equipment $": sum(gear_price(book, g, s["Hull"]) for c, g in GEAR.values() if s.get(c) == "Yes") + num(s.get("Nitro charges")) * book.gear["Nitro charge"] + book.ecm[num(s.get("ECM level"))] + book.jammer[num(s.get("Jammer level"))] + num(s.get("Marines")) * book.gear.get("Marine", 0),
          "Hardpoints used": f"{used} of {have}" + (", too many" if used > have else "")}
     r["Total price"] = sum(r[c] for c in ("Hull $", "Weapons $", "Defenses $", "Engines $", "Equipment $")) + num(s.get("Other cost")) + points_cost(book, a, b) + (s.get("Flare Canister") == "Yes") * book.gear.get("Flare Canister", 1000)
     return r
+
+
+def gear_price(book, g, hull): return book.hardening(hull) if g == "MIL Hardening" else book.gear.get(g, 0)
 
 
 def points_cost(book, a, b):
@@ -134,7 +137,7 @@ def lines(book, d):
     for f, (c, _) in LIMITS.items():
         if d[f]: out[f] = (f"{SHOWN[c]} {d[f]:+d}".replace("-", "−"), 1, book.points[d[f]])
     for f, (c, g) in GEAR.items():
-        if d[f]: out[f] = (g + (f", {d['bp']:,} Buffer Points" if f == "hardening" else ""), 1, book.gear.get(g, 0))
+        if d[f]: out[f] = (g + (f", {d['bp']:,} Buffer Points" if f == "hardening" else ""), 1, gear_price(book, g, d["hull"]))
     if d["bp"] and not d["hardening"]: out["hardening"] = (f"{d['bp']:,} Buffer Points", 1, 0)
     if d["ecm"]: out["ecm"] = ("ECM " + "I" * d["ecm"], 1, book.ecm[d["ecm"]])
     if d["jammer"]: out["jammer"] = ("Jammer " + "I" * d["jammer"], 1, book.jammer[d["jammer"]])
@@ -170,7 +173,7 @@ def changes(book, old, new):
 def hints(book, d):
     """Things worth knowing that break no rule."""
     found = []; kinds = {book.weapons[g["weapon"]]["Kind"] for g in d["guns"]}
-    if book.hulls[d["hull"]].get("Price") is None: found.append(f"The components book gives no price for a {d['hull']}, so this price leaves the hull out.")
+    if book.hulls[d["hull"]].get("Price") is None: found.append(f"The components book gives no price for a {d['hull']}, so this price leaves out the hull{', and its MIL Hardening' if d['hardening'] else ''}.")
     if d["nitro"] and not d["rig"]: found.append("Using nitro takes a Nitro Rig ($500), which this price leaves out.")
     if d["rig"] and not d["nitro"]: found.append("The Nitro Rig does nothing without nitro charges.")
     if "Launcher" in kinds and not d["missiles"] + d["rockets"] + d["parasites"]: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")

@@ -125,6 +125,10 @@ class Book:
                 num(w["To-hit bonus"]), num(w.get("Rounds to recharge")), battery, 0,
                 int(bool(re.search(r"laser|ion|plasma|rail cannon \(cap", name.lower())))]
 
+    def hardening(self, hull):
+        """What MIL Hardening costs: half the price of the hull."""
+        return num(self.hulls[hull].get("Price")) // 2
+
     def problems(self, name, s=None):
         """What the rules would not allow about how a ship is fitted out."""
         s = s or self.ships[name]; hull = self.hulls.get(s["Hull"], {}); found = []
