@@ -227,7 +227,7 @@ function drawLine(s) {
 }
 
 /* ---------- wiring ---------- */
-function take(d) {
+function take(d) { if (data?.converge !== d.converge) $("#converge").checked = d.converge;
   data = d; $("#reset").hidden = !d.own; $("#refresh").hidden = !(d.shared && d.shared.direct);
   $("#book").textContent = d.book + (d.shared && d.shared.when ? `, ${new Date(1000 * d.shared.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "");
   for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);
@@ -247,6 +247,6 @@ $("#refresh").addEventListener("click", guard(async () => { busy("Getting the la
 $("#share").addEventListener("click", () => sharing());
 /* starts once every script is loaded */
 document.addEventListener("DOMContentLoaded", guard(async () => {
-  const d = await api("/api/data"); $("#start").value = d.start; $("#converge").checked = d.converge; take(d);
+  const d = await api("/api/data"); $("#start").value = d.start; take(d);
   if (d.shared && d.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
 }));
