@@ -48,7 +48,7 @@ def options(S, W, group):
             E.P_FIX: [1, 5, 9, E.NEVER],
             E.P_CAPT: [E.TO_GUNNER, E.TO_PILOT, E.TO_ENGINEER] + ([E.TO_SENSORS] if s[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any() or S[S[:, E.SIDE] != s[E.SIDE], E.STEALTH].any() or virus else []) if s[E.CAPT_LV] else [E.TO_PILOT],
             E.P_LAUNCH: ([E.LAUNCH, E.HOLD, E.CLOSE] + ([E.ROCKETS_FIRST] if s[E.MISSILES] and s[E.ROCKETS] else [])
-                         if s[E.MISSILES] + s[E.ROCKETS] + s[E.PARASITES] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
+                         if mine[:, E.W_SALVO].any() or s[E.MISSILES] + s[E.ROCKETS] + s[E.PARASITES] and mine[:, E.W_LAUNCH].any() else [E.LAUNCH]),
             E.P_FLARE: [0, 1000, 10**9] if s[E.FLARES] and len(foe) and foe[:, E.W_LAUNCH].any() else [0],
             E.P_SOLO: [E.FIRE_FIRST, E.DODGE_FIRST] if s[E.SOLO] else [E.FIRE_FIRST],
             E.P_SENSE: sensor_jobs(s, len(foe) and foe[:, E.W_LAUNCH].any(), virus),

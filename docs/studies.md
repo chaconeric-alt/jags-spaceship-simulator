@@ -27,6 +27,20 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - A ship escapes after 3 rounds at 11 or more ticks from every enemy.
 - The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
 
+## Draft rules: converging courses, hardpoint sizes and missile packs
+
+These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has ships, weapons and prices made for them.
+
+- **Converging courses:** from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
+- **Getting away:** the line has no ends while any ship is trying to escape or has broken off, or in a fight with a space station. Without that no ship could ever get 11 ticks clear.
+- **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes a weapon of its size or two of the next size down, and two alike can join to carry one a size up, at most one size above the hull's class.
+- **Missile packs and torpedo tubes** carry their own missiles, and everything in a pack is launched on one lock-on roll. Each missile is then shot down or evaded by itself.
+- **Point defense turrets** shoot only at missiles, for 3 REA a shot, and take no hardpoint. They draw no dodges and no captain's bonus.
+- **Missile screens** make one try at each missile as it closes in, up to a limit each round, without a gunner.
+- **Ion casters** in the draft take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
+
+The ship designer cannot price the draft's upgrades, which cost more on a bigger hull.
+
 ## Electronic warfare
 
 A sensor operator makes one roll a round, and each job costs REA. Running the Sensor Suite or ECM costs 8, as the rulebook says, so most operators can run only one of them. Running a jammer, launching a decoy, firing a flare or turning ECM on a missile costs 5. Captains choose which jobs to pay for. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.

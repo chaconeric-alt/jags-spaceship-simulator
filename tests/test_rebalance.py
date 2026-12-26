@@ -1,0 +1,164 @@
+"""Checks the draft rebalance: converging courses, hardpoint sizes, missile packs, torpedoes, point defense and missile screens."""
+import os, sys
+import numpy as np
+import pytest
+HERE = os.path.join(os.path.dirname(__file__), ".."); sys.path.insert(0, HERE)
+import engine as E, sheets, story, tactics as T
+
+BOOK = sheets.Book(os.path.join(HERE, "Rebalance draft.xlsx"))
+G = BOOK.settings()
+
+
+def fleet(a, b, goals=(E.CRIPPLE, E.CRIPPLE), change=({}, {})):
+    """Arrays for two sides, each a list of ships on the Ships tab."""
+    S, W, names, guns = [], [], [], []
+    for side, ships in enumerate((a, b)):
+        for n in ships:
+            row, g = BOOK.ship(n, "Everyday crew", side, side, goals[side], len(S), change[side]); S.append(row); W += g; names.append(f"{n} {len(S)}"); guns += BOOK.gun_names(n)
+    return np.array(S, np.int64), np.array(W, np.int64), names, guns
+
+
+def told(a, b, seeds=6, settings=G, **k):
+    """The steps of a few fights, after checking that the log adds up to what the engine did."""
+    S, W, names, guns = fleet(a, b, **k); s = story.Story(S, W, settings, names, guns); p = T.Match(S, W, settings).start_plan()
+    fights = [s.tell(seed, p) for seed in range(seeds)]
+    for f in fights: assert not f["problems"], f["problems"][:3]
+    return fights
+
+
+def events(S, W, plan, settings, seed, kind):
+    log = E.new_log(60000); E.fight(seed, S, W, plan, settings, np.zeros((len(S), len(E.OUT)), np.int64), log); names = list(E.EVENTS)
+    return [dict(zip(E.EVENTS[kind].split(), (int(x) for x in r[2:])), round=int(r[0])) for r in log if r[0] and names[r[1]] == kind]
+
+
+def duel(a="Pinnace, guns", b="Pinnace, guns", **k):
+    S, W, _, _ = fleet([a], [b], **k); return S, W, T.Match(S, W, G).start_plan()
+
+
+def test_the_line_shrinks_to_two_spaces():
+    S, W, p = duel(); p[:, :, E.P_RANGE] = 13; seen = {}      # both hang back, so the fight lasts
+    for seed in range(20):
+        for e in events(S, W, p, G, seed, "converge"): seen[e["round"]] = (e["low"], e["high"], e["bonus"])
+    for r, (low, high, bonus) in seen.items():
+        assert high - low + 1 == max(2, 13 - r) and bonus == min(12, r - 2) and 0 <= low <= high <= 10
+    assert min(seen) == 3 and max(seen) >= 8
+    lows = [seen[r][0] for r in sorted(seen)][:8]; assert lows == [1, 1, 2, 2, 3, 3, 4, 4]      # alternate ends
+
+
+def test_no_ship_stays_past_the_ends():
+    S, W, p = duel(); p[:, :, E.P_RANGE] = 13
+    for seed in range(20):
+        ends = {e["round"]: e for e in events(S, W, p, G, seed, "converge")}
+        for t in events(S, W, p, G, seed, "tick"):
+            if t["round"] in ends: assert ends[t["round"]]["low"] <= t["end"] <= ends[t["round"]]["high"]
+
+
+def test_a_ship_getting_away_opens_the_line():
+    S, W, p = duel(goals=(E.CRIPPLE, E.ESCAPE)); p[1, :, E.P_RANGE] = 30
+    assert all(e["low"] == -1 for e in events(S, W, p, G, 3, "converge"))
+    assert E.simulate(2000, 1, S, W, p[None], G)[0][4] > 0      # some do get away
+
+
+def test_the_rules_are_off_unless_asked_for():
+    assert E.DEFAULT_SETTINGS[E.G_LINE] == 0 and E.DEFAULT_SETTINGS[E.G_TRACK] == 0
+    S, W, p = duel(); assert not events(S, W, p, E.DEFAULT_SETTINGS, 1, "converge")
+
+
+def test_a_pack_fires_four_at_once_three_times():
+    S, W, p = duel("Pinnace, missile"); w = int(np.flatnonzero(W[:, E.W_SALVO])[0]); p[:, :, E.P_RANGE] = 5; most = 0
+    for seed in range(20):
+        rounds = [e["round"] for e in events(S, W, p, G, seed, "launch") if e["gun"] == w]
+        assert all(rounds.count(r) == 4 for r in set(rounds)) and len(set(rounds)) <= 3; most = max(most, len(set(rounds)))
+    assert most == 3
+
+
+def test_a_torpedo_tube_recharges_and_carries_two():
+    S, W, p = duel("Pinnace, torpedo"); w = int(np.flatnonzero(W[:, E.W_HEAVY])[0]); p[:, :, E.P_RANGE] = 3
+    for seed in range(20):
+        rounds = [e["round"] for e in events(S, W, p, G, seed, "launch") if e["gun"] == w]
+        assert len(rounds) <= 2 and (len(rounds) < 2 or rounds[1] - rounds[0] >= 2)
+
+
+def test_no_missile_is_lost_for_want_of_room():
+    S, W, _, _ = fleet(["Galleon, missile"] * 5, ["Cruiser, missile"] * 2); p = T.Match(S, W, G).start_plan()
+    fired = events(S, W, p, G, 1, "launch"); assert len(fired) > 192
+    out = np.zeros((len(S), len(E.OUT)), np.int64); E.fight(1, S, W, p, G, out, E.new_log()); assert out[:, E.O_LAUNCH].sum() == len(fired)
+
+
+def test_point_defense_shoots_only_at_missiles():
+    S, W, p = duel("Pinnace, missile", "Pinnace, guns"); turrets = set(np.flatnonzero(W[:, E.W_PD]).tolist()); tries = 0
+    W[:, E.W_REA] = 10                          # 3 REA a shot, so 10 is enough for three
+    for seed in range(20):
+        assert not turrets & {e["gun"] for e in events(S, W, p, G, seed, "shot")}
+        at = [(e["round"], e["gun"]) for e in events(S, W, p, G, seed, "intercept") if e["gun"] in turrets]; tries = max([tries] + [at.count(x) for x in at])
+    assert tries == 3
+
+
+def test_point_defense_draws_no_dodges():
+    # a gun that only shoots at missiles must not change a fight without any
+    S, W, p = duel(); few = W[W[:, E.W_PD] == 0]; a = E.simulate(20000, 1, S, W, p[None], G)[0]; b = E.simulate(20000, 1, S, few, p[None], G)[0]
+    assert abs(a[1] - b[1]) < 500
+
+
+def test_a_screen_takes_one_shot_at_each_missile_up_to_its_limit():
+    S, W, _, _ = fleet(["Clipper, missile"] * 5, ["Galleon, guns"], change=({}, {"Missile Screen": 16})); p = T.Match(S, W, G).start_plan(); tried = stopped = 0
+    for seed in range(5):
+        by = {}
+        for e in events(S, W, p, G, seed, "screen"):
+            by[e["round"]] = by.get(e["round"], 0) + 1; tried += 1; stopped += e["margin"] >= 0
+            assert e["ship"] == 5 and e["margin"] == e["dice"] + 4 - 6 - 10
+        assert max(by.values()) <= 16
+    chance = np.mean(E.DICE + 4 - 6 >= 10); assert abs(stopped / tried - chance) < .08
+
+
+def test_an_ion_caster_takes_twice_what_the_field_absorbs():
+    S, W, p = duel("Pinnace, beams", change=({}, {"Power Field": 1200})); found = 0
+    for seed in range(20):
+        hits = events(S, W, p, G, seed, "hit")
+        for e in events(S, W, p, G, seed, "stripped"):
+            assert W[e["gun"], E.W_STRIP] == 100 and any(h["round"] == e["round"] and (h["field_took"] == e["lost"] or e["left"] == 0) for h in hits); found += 1
+    assert found
+
+
+def test_engine_upgrades_give_free_maneuver_points():
+    S, W, p = duel("Drekar, guns"); fast = {e["ship"]: e["move_sp"] for e in events(S, W, p, G, 1, "pilot") if e["round"] == 1}
+    S[0, E.THRUST] = 0; slow = {e["ship"]: e["move_sp"] for e in events(S, W, p, G, 1, "pilot") if e["round"] == 1}
+    assert fast[0] - slow[0] == 1 and fast[1] == slow[1]
+
+
+@pytest.mark.parametrize("a, b", [(["Drekar, guns"] * 2, ["Pinnace, beams"]), (["Pinnace, missile"], ["Pinnace, torpedo"]), (["Clipper, torpedo"] * 2, ["Galleon, missile"]), (["Schooner, brawl"], ["Clipper, beams"])])
+def test_the_combat_log_adds_up(a, b):
+    kinds = {s["k"] for f in told(a, b, change=({"Power Field": 800}, {"Missile Screen": 16, "Power Field": 800})) for s in f["steps"]}
+    assert "converge" in kinds
+
+
+def test_the_log_adds_up_whatever_the_orders():
+    S, W, names, guns = fleet(["Pinnace, torpedo", "Drekar, beams"], ["Schooner, missile"], change=({"Power Field": 400, "Sensor Suite": "Yes"}, {"Missile Screen": 4, "Power Field": 800, "ECM level": 2}))
+    m = T.Match(S, W, G); rng = np.random.default_rng(1); teller = story.Story(S, W, G, names, guns)
+    for f in range(60):
+        p = m.start_plan()
+        for g in range(m.n_groups):
+            for order, values in m.opts[g].items(): p[g, :, order] = rng.choice(values, E.SITUATIONS)
+        t = teller.tell(f, p); assert not t["problems"], t["problems"][:2]
+
+
+def test_hardpoint_sizes():
+    size = lambda **k: sheets.Book.hardpoints({"Class": "Sloop", "Hardpoint sizes": "1C, 2B"}, **k)
+    assert size() == {1: 1, 0: 2} and size(extra=2) == {1: 3, 0: 2} and sheets.Book.hardpoints({}) == {}
+    with pytest.raises(SystemExit): sheets.Book.hardpoints({"Hardpoint sizes": "2 big"})
+    assert BOOK.size({"Class": "Light craft"}) == -1 and BOOK.size({}) == 0
+
+
+def test_what_fits():
+    def wrong(ship, **k): return BOOK.problems(ship, {**BOOK.ships[ship], **{c.replace("_", " "): v for c, v in k.items()}})
+    for n in BOOK.ships: assert not BOOK.problems(n), n
+    assert not wrong("Pinnace, guns", Weapon_1="Autocannon C", Qty=1)                       # two alike join for one a size up
+    assert not wrong("Pinnace, guns", Weapon_1="Autocannon A", Qty=4)                       # and each may split in two
+    assert wrong("Pinnace, guns", Weapon_1="Autocannon A", Qty=5)
+    assert any("too big" in x for x in wrong("Pinnace, guns", Weapon_1="Autocannon D", Qty=1))
+    assert any("point defense" in x for x in wrong("Pinnace, guns", **{"Qty#2": 3}))
+
+
+def test_prices_in_the_draft():
+    price = lambda n: sheets.num(BOOK.ships[n]["Total price"])
+    assert (price("Pinnace, guns"), price("Drekar, guns"), price("Schooner, guns"), price("Clipper, brawl")) == (14700, 8050, 29400, 65400)

@@ -105,7 +105,7 @@ async function fightOut(ask) {                     /* runs a job to its end, sho
 const start = guard(async e => {
   e.preventDefault();
   const clean = l => l.map(({ open, ...x }) => x);
-  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked });
+  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked });
   run = job; shown = 0; drawResults(); $("[data-screen=results]").disabled = false; screen("results");
   if (job.fights === 1 && job.total === 1) await watch({ fight: 0 });
 });
@@ -227,7 +227,7 @@ function drawLine(s) {
 }
 
 /* ---------- wiring ---------- */
-function take(d) {
+function take(d) { if (data?.converge !== d.converge) $("#converge").checked = d.converge;
   data = d; $("#reset").hidden = !d.own; $("#refresh").hidden = !(d.shared && d.shared.direct);
   $("#book").textContent = d.book + (d.shared && d.shared.when ? `, ${new Date(1000 * d.shared.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "");
   for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);

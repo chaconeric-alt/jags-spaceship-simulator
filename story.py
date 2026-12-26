@@ -141,6 +141,15 @@ class Story:
         self.ships[e["ship"]]["state"] = 2
         self.add(0, "escape", e["ship"], f"{self.names[e['ship']]} has stayed {self.G[E.G_CLEAR]} ticks clear for 3 rounds and escapes", tone="end")
 
+    def on_converge(self, e):
+        lines = []
+        if e["low"] >= 0:
+            for ship in self.ships:
+                if ship["state"] == 0: ship["pos"] = min(e["high"], max(e["low"], ship["pos"]))
+        if e["low"] >= 0: lines.append(f"The Position Line is down to {e['high'] - e['low'] + 1} spaces, and no ship can move past its ends." + (f" {e['moved']} ship{' was' if e['moved'] == 1 else 's were'} on a lost space and moved in with it." if e["moved"] else ""))
+        if e["bonus"]: lines.append(f"Every shot at a ship gets {e['bonus']:+d} to hit.")
+        self.add(0, "converge", None, "The ships' courses converge", lines=lines, tone="quiet")
+
     def on_leave(self, e):
         for s in self.ships:
             if s["state"] == 0: s["state"] = 2
@@ -510,7 +519,7 @@ class Story:
         i, t, w = e["ship"], e["target"], e["gun"]; lv = int(self.W[w, E.W_GUN_LV])
         raw = e["range_mod"] + e["suite"] - e["dis"] + e["jinx"] + e["blur"] - e["defense"] + e["ecm"] + e["hide"] + e["called"]
         r = roll("To hit", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"]), ("Sensor Suite", e["suite"])] + self.sick(i, e["dis"]) + [("Targeting virus", e["jinx"]), ("Sensors hurt by EMP", e["blur"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Stealth hull", e["hide"]), ("Aimed at a component", e["called"])]
-                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), ("Aim", e["aim"]), ("Captain", e["lent"])])
+                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), ("Aim", e["aim"]), ("Captain", e["lent"]), ("Converging courses", e["closing"])])
         if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a shot's modifiers give {r['by']}, the engine has {e['margin']}")
         self.add(3, "shot", i, f"{self.names[i]}, {self.gun(w)} fires at {self.names[t]} and {'hits by ' + str(r['by']) if r['ok'] else 'misses by ' + str(-r['by'])}",
                  [r], [f"Range penalty is -1 per {self.W[w, E.W_KM]:,} km."] + ([f"The Capacitor Grid puts {e['charge']} points into this shot."] if e["charge"] else []), "good" if r["ok"] else "bad")
@@ -567,10 +576,20 @@ class Story:
         self.add(3, "launch", e["ship"], f"{self.names[e['ship']]}, {self.gun(e['gun'])} launches at {self.names[e['target']]}",
                  lines=[f"{ticks(e['distance'])} to go, " + (f"a parasite with Intensity {e['damage']:,}" if e["parasite"] else f"{e['damage']:,} base damage") + f". {e['left']} left aboard."])
 
+    def on_screen(self, e):
+        i = e["ship"]; r = roll("Missile screen", e["dice"], [("Screen", e["bonus"]), ("Missile is hard to hit", e["penalty"])])
+        if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a missile screen gives {r['by']}, the engine has {e['margin']}")
+        if r["ok"]: self.missiles.pop(e["slot"], None)
+        self.add(2, "screen", i, f"{self.names[i]}'s missile screen {'stops a missile' if r['ok'] else 'lets a missile through'}", [r], [f"It can try for {e['left']} more this round."], "good" if r["ok"] else "bad")
+
+    def on_stripped(self, e):
+        i = e["ship"]; self.ships[i]["field"] = e["left"]
+        self.add(3, "stripped", i, f"{self.names[i]}'s power field loses {e['lost']:,} more", lines=[f"{self.names[e['by']]}'s {self.gun(e['gun'])} tears it down. {e['left']:,} left."], tone="bad")
+
     def on_intercept(self, e):
         raw = e["range_mod"] - e["dis"] + e["jinx"]
         r = roll("To hit the missile", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"])] + self.sick(e["ship"], e["dis"]) + [("Targeting virus", e["jinx"])]
-                 + eased(raw, e["eased"], int(self.W[e["gun"], E.W_GUN_LV])) + [("Offense", e["offense"]), ("Missile is hard to hit", e["penalty"])])
+                 + eased(raw, e["eased"], int(self.W[e["gun"], E.W_GUN_LV])) + [("Offense", e["offense"]), ("Point defense", int(self.W[e["gun"], E.W_PD])), ("Missile is hard to hit", e["penalty"] - int(self.W[e["gun"], E.W_PD]))])
         if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a shot at a missile gives {r['by']}, the engine has {e['margin']}")
         if r["ok"]: self.missiles.pop(e["slot"], None)
         self.add(3, "intercept", e["ship"], f"{self.names[e['ship']]}, {self.gun(e['gun'])} {'shoots down a missile' if r['ok'] else 'misses an incoming missile'}", [r], tone="good" if r["ok"] else "bad")
