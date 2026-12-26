@@ -106,3 +106,18 @@ def test_mistakes_are_explained(site):
 def test_other_websites_are_refused(site):
     with pytest.raises(urllib.error.HTTPError) as e: call(site + "/api/data", Origin="http://example.com")
     assert e.value.code == 403
+
+
+def test_converging_courses_tick_box():
+    a, b = [ship("The Last Minute")], [ship("Night Raid")]; rules = lambda **k: A.arrays(a, b, k)[2][[E.G_LINE, E.G_TRACK]].tolist()
+    assert rules() == [0, 0] and rules(converge=False) == [0, 0] and rules(converge=True) == [3, 3] and A.data()["converge"] is False
+
+
+def test_the_rebalance_draft_loads():
+    old = A.book
+    try:
+        A.book = app.sheets.Book(os.path.join(app.HERE, "Rebalance draft.xlsx")); d = A.data()
+        assert d["converge"] is True and not any(s["problems"] for s in d["ships"])
+        assert A.arrays([ship("Drekar, guns", 2)], [ship("Pinnace, beams")], dict(converge=False))[2][E.G_LINE] == 0
+        with pytest.raises(app.Problem, match="designer"): A.design(dict(copy="Pinnace, guns"))
+    finally: A.book = old

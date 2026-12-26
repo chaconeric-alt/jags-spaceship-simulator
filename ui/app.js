@@ -105,7 +105,7 @@ async function fightOut(ask) {                     /* runs a job to its end, sho
 const start = guard(async e => {
   e.preventDefault();
   const clean = l => l.map(({ open, ...x }) => x);
-  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked });
+  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked });
   run = job; shown = 0; drawResults(); $("[data-screen=results]").disabled = false; screen("results");
   if (job.fights === 1 && job.total === 1) await watch({ fight: 0 });
 });
@@ -247,6 +247,6 @@ $("#refresh").addEventListener("click", guard(async () => { busy("Getting the la
 $("#share").addEventListener("click", () => sharing());
 /* starts once every script is loaded */
 document.addEventListener("DOMContentLoaded", guard(async () => {
-  const d = await api("/api/data"); $("#start").value = d.start; take(d);
+  const d = await api("/api/data"); $("#start").value = d.start; $("#converge").checked = d.converge; take(d);
   if (d.shared && d.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
 }));

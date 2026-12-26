@@ -56,6 +56,10 @@ Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a t
 
 **Goals:** "cripple" wins by disabling every enemy. "Cripple or run" may break off, and getting away is a draw. "Escape" wins by staying 11 ticks clear for 3 rounds. "Board" wins by crippling, or by grappling the enemy at 0 km, breaking in and taking the bridge, the security system and the computer.
 
+## The rebalance draft
+
+`Rebalance draft.xlsx` holds a proposed set of hulls, weapons and prices with hardpoint sizes, missile packs, torpedoes and point defense. Open it with **Load a ships spreadsheet** to try it. Nothing in it changes the usual ships. [What the draft rules do](docs/studies.md#draft-rules-converging-courses-hardpoint-sizes-and-missile-packs) lists them. Tick **Converging courses** under the ships to use its time rule with any ships.
+
 ## Files
 
 `engine.py` has the combat rules, `tactics.py` the search for tactics, `story.py` turns a fight into steps, `sheets.py` reads the spreadsheet, `design.py` works out designs and writes them to it, `shared.py` talks to a shared Google Sheet, and `app.py` with `ui` is the viewer. To check the rules against the rulebook's examples, run `pip install pytest`, then `python -m pytest tests`.

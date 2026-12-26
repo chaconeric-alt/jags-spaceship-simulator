@@ -35,7 +35,7 @@ def from_ship(book, name):
     d.update(name=name, armor=s["Armor"], shield=s.get("Shield") or d["shield"], bp=num(s.get("Buffer Points")), missiles=num(s.get("Missiles carried")), rockets=num(s.get("Rockets carried")), parasites=num(s.get("Parasites carried")), marines=num(s.get("Marines")),
              nitro=num(s.get("Nitro charges")), ecm=num(s.get("ECM level")), jammer=num(s.get("Jammer level")), other=num(s.get("Other cost")), extra0=num(s.get("Extra hardpoints (battery 0)")), extra1=num(s.get("Extra hardpoints (battery 1)")),
              canister=yes("Flare Canister"), flares=num(s.get("Flares carried")), decoys=num(s.get("Decoys carried")), **{f: yes(c) for f, (c, _) in GEAR.items()}, **{f: num(s.get(c + " +")) for f, (c, _) in LIMITS.items()})
-    for k in range(1, 5):
+    for k in sheets.SLOTS:
         if s.get(f"Weapon {k}"): d["guns"] += [dict(weapon=s[f"Weapon {k}"], battery=num(s.get("Battery" + suffix(k)))) for _ in range(num(s.get("Qty" + suffix(k)), 1))]
     note = s.get("Notes") or ""; made = re.search(rf" ?(?:Other cost includes ([^.]*)\. )?{MARK}(?: from (.*?))?\.$", note)
     if made:                                       # take apart what `row` put together
@@ -107,7 +107,7 @@ def row(book, d):
 def worked_out(book, s):
     """The columns the Ships tab has formulas for."""
     hull = book.hulls[s["Hull"]]; armor, dr, pen = book.armors[s["Armor"]]; shield, field = book.shields[s.get("Shield") or "None"]
-    guns = [(book.weapons[s[f"Weapon {k}"]], s[f"Weapon {k}"], num(s.get("Qty" + suffix(k)))) for k in range(1, 5) if s.get(f"Weapon {k}")]
+    guns = [(book.weapons[s[f"Weapon {k}"]], s[f"Weapon {k}"], num(s.get("Qty" + suffix(k)))) for k in sheets.SLOTS if s.get(f"Weapon {k}")]
     a, b = num(s.get("Extra hardpoints (battery 0)")), num(s.get("Extra hardpoints (battery 1)")); up = {c: num(s.get(c + " +")) for c, _ in LIMITS.values()}
     used = sum(q * num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)) for w, n, q in guns); have = num(hull["Hardpoints"]) + a + b
     r = {"DP": num(hull["DP"]), "Minor wound at": num(hull["DP"]) / 3, "Armor DR": dr, "PEN Def": pen, "Power Field": field, **{f"{c} limit": num(hull[m]) + up[c] for c, m in LIMITS.values()},
