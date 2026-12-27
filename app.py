@@ -74,7 +74,14 @@ class App:
             crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=dict(one("Sensor Ops"), rea=num(c.get("Sensor Ops REA"), 10)), gunners=each,
                               captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
-        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), converge=bool({"G_LINE", "G_TRACK"} & {sheets.RULES[k][0] for k, v in b.rules.items() if num(v)}), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
+        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), converge=bool({"G_LINE", "G_TRACK"} & {sheets.RULES[k][0] for k, v in b.rules.items() if num(v)}), pace=self.pace(), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
+
+    def pace(self):
+        """What the spreadsheet's Rules tab changes about when a ship or a fleet is out, in words."""
+        G = self.book.settings(); out, few = int(G[E.G_FIGHT_ON]), int(G[E.G_GIVE_UP]); said = []
+        if out: said.append(f"A ship is out once its disruption adds up to {out}.")
+        if few: said.append(f"A side of {few} or more ships gives up once over half are out.")
+        return " ".join(said)
 
     def parts(self):
         """Everything a ship can be built from, with its price."""
@@ -321,7 +328,7 @@ class App:
         wins, length, out = E.simulate(n, seed, S, W, stack, G)
         self.fights[job["id"]].append((story.Story(S, W, G, names, guns), stack, seed, n))
         half = lambda share: int(np.searchsorted(np.cumsum(length), share * n))
-        none, a, b, ran, away, boarded, parted, both = (int(x) for x in wins)
+        none, a, b, ran, away, boarded, parted, both, gave_up = (int(x) for x in wins)
         ships = []
         for i in range(len(S)):
             o = out[i]; per = lambda x, y: float(x / y) if y else None
@@ -330,7 +337,7 @@ class App:
                               taken=float(o[E.O_TAKEN] / n), range=per(o[E.O_RSUM], o[E.O_RN]), disrupted=per(o[E.O_DR], o[E.O_DN]), launched=float(o[E.O_LAUNCH] / n),
                               missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
         orders = [dict(ship=names[next(i for i in range(len(S)) if S[i, E.GROUP] == g)], side=k, text=T.advice(S, r["plans"][k], g, m.sits[k]).replace(", nothing, never stop to repair", ", no engineer").replace(", nothing", ", engineer only repairs")) for k in (0, 1) for g in m.side_groups[k]]
-        return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
+        return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, gave_up=gave_up, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
                     length=[int(x) for x in length], near=float(max(s["near"] for s in ships)), ships=ships, orders=orders, unsettled=round(100 * float(max(r["gain"])), 1),
                     foe=", ".join(f"{q.get('count', 1)}x {q['ship']}" if int(q.get("count", 1)) > 1 else q["ship"] for q in foe))
 
