@@ -167,10 +167,13 @@ def test_hardpoint_sizes():
 
 def test_what_fits():
     def wrong(**k): return BOOK.problems("Stock Pinnace", {**BOOK.ships["Stock Pinnace"], **{c.replace("_", " "): v for c, v in k.items()}})
-    assert not wrong(Weapon_1="Autocannon C", Qty=1)                       # two alike join for one a size up
+    assert any("above its class" in x for x in wrong(Weapon_1="Autocannon C", Qty=1))      # joining stops at the hull's own class
+    joined = {f"Weapon {k}": None for k in range(1, 9)}; joined.update({"Weapon 1": "Autocannon C", "Qty": 2})
+    assert not BOOK.problems("Stock Schooner", {**BOOK.ships["Stock Schooner"], **joined})      # one C of its own, and two B joined
     assert not wrong(Weapon_1="Autocannon A", Qty=4)                       # and each may split in two
     assert wrong(Weapon_1="Autocannon A", Qty=5)
-    assert any("too big" in x for x in wrong(Weapon_1="Autocannon D", Qty=1))
+    assert not wrong(**{"Weapon 2": "Knife Laser B", "Qty#2": 1})               # it takes no hardpoint
+    assert any("limited to one" in x for x in wrong(**{"Weapon 2": "Systems Virus B", "Qty#2": 2}))
     assert any("point defense" in x for x in wrong(**{"Weapon 2": "Point Defense Turret", "Qty#2": 3}))
 
 
@@ -185,9 +188,9 @@ def test_there_is_a_stock_ship_for_every_hull():
 
 def test_hull_hardening_changes_with_every_hull():
     wb = openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx")); rows = [r for r in wb["Upgrades"].iter_rows(min_row=2, values_only=True) if r[2] == "Hull hardening"]
-    assert {(r[3], r[8]) for r in rows} == {(1, .12), (2, .25), (3, .39)} and len(rows) == 21 and not any(r[4] for r in rows)      # a share of the hull's price, and no price for a class
+    assert {(r[3], r[8]) for r in rows} == {(1, .12), (2, .25), (3, .39), (1, .16), (2, .34), (3, .53)} and len(rows) == 21 and not any(r[4] for r in rows)      # a share of the hull's price, and no price for a class
     head = [c.value for c in wb["Ships"][2]]; price, hull = head.index("Upgrades $"), openpyxl.utils.get_column_letter(head.index("Hull $") + 1)
-    for r in range(3, 3 + len(BOOK.ships)): assert f"ROUND(${hull}{r}*IFERROR(INDEX(Upgrades!$I$2:$I$200" in wb["Ships"][r][price].value.replace(" ", "")
+    for r in range(3, 3 + len(BOOK.ships)): assert f"ROUND(${hull}{r}*IFERROR(INDEX(Upgrades!$I$2:$I$400" in wb["Ships"][r][price].value.replace(" ", "")
 
 
 def test_the_draft_sets_the_pace():
@@ -229,3 +232,21 @@ def test_disruption_adds_up_to_a_knockout():
 @pytest.mark.parametrize("a, b", [(["Drekar, guns"] * 4, ["Clipper, beams"]), (["Clipper, torpedo"] * 4, ["Galleon, missile"]), (["Drekar, brawl"] * 5, ["Pinnace, guns"] * 3)])
 def test_the_log_adds_up_at_the_draft_pace(a, b):
     kinds = [s["k"] for f in told(a, b, seeds=25, settings=QUITTERS) for s in f["steps"]]; assert "gaveup" in kinds
+
+
+def test_armor_grows_more_slowly_than_the_ship():
+    main = ["Drekar", "Pinnace", "Schooner", "Clipper", "Galleon", "Cruiser", "Behemoth"]; hulls = [BOOK.hulls[h] for h in main]
+    value = {(r[1], r[3]): r[5] for r in openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"), data_only=True)["Upgrades"].iter_rows(min_row=2, values_only=True) if r[2] == "Armor"}
+    for small, big in zip(hulls, hulls[1:]):
+        for armor in (lambda h: h["Standard DR"], lambda h: value[h["Class"], 1], lambda h: value[h["Class"], 2]):
+            assert 1 < armor(big) / armor(small) < min(big["DP"] / small["DP"], big["Tons"] / small["Tons"])
+
+
+def test_every_class_has_the_extra_gear():
+    ups = [r for r in openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"), data_only=True)["Upgrades"].iter_rows(min_row=2, values_only=True) if r[0]]
+    for gear in ("Flywheel", "Capacitor", "Nitro charge", "Stealth Hull", "Shield Recharge", "Flare Canister", "Flare", "Decoy", "Jammer", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Boarding Penetrator", "Marine"):
+        costs = [r[4] for r in ups if r[2] == gear]; assert len(costs) == 7 and costs == sorted(costs) and costs[0] > 0
+    for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance"):
+        rows = [BOOK.weapons[f"{w} {z}"] for z in "ABCDEFG"]; assert [BOOK.size(r) for r in rows] == list(range(-1, 6)) and all(a["Price"] < b["Price"] for a, b in zip(rows, rows[1:]))
+    ws = openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"))["Ships"]; head = [c.value for c in ws[2]]; f = ws.cell(3, head.index("Upgrades $") + 1).value
+    for c in head[head.index("Notes") + 1:]: assert f"{openpyxl.utils.get_column_letter(head.index(c) + 1)}3" in f, c      # each column is in the price

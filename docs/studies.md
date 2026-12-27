@@ -29,18 +29,20 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 
 ## Draft rules: converging courses, hardpoint sizes and missile packs
 
-These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off.
+These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off. Several ships should win about 60% of fights against one ship that cost the same in all.
 
-- **Converging courses:** from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
+- **Converging courses:** tried and not adopted. When switched on for a test, from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
 - **Starting closer:** the draft starts ships 6 ticks apart, where the book has 10 under most conditions.
 - **Disruption adds up:** in the draft a ship is out once its disruption reaches 16 in all, less what its engineer has repaired. Under the book only one hit of 16 or more does that. Set "A ship is out once its disruption adds up to" on the Rules tab to 0 for the book's rule.
 - **Fleets give up:** a side can give up, and lose, at the end of a round with over half its ships out. Ships on their way out and space stations never do. If both sides give up at once, nobody wins. "Fleets give up from this many ships" on the Rules tab sets the smallest side that gives up, and 0 turns it off. It is off in the draft: set to 3, it made fleet battles longer, about 21.8 rounds against 13.5, and the capital ship won most of them.
 - **Getting away:** the line has no ends while any ship is trying to escape or has broken off, or in a fight with a space station. Without that no ship could ever get 11 ticks clear.
-- **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes a weapon of its size or two of the next size down, and two alike can join to carry one a size up, at most one size above the hull's class.
+- **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes a weapon of its size or two of the next size down, and two alike can join to carry one a size up, but never a weapon above the hull's own class. A weapon that takes no hardpoint, such as a Knife Laser or a virus, is limited to one of its kind to a ship.
 - **Missile packs and torpedo tubes** carry their own missiles, and everything in a pack is launched on one lock-on roll. Each missile is then shot down or evaded by itself.
 - **Point defense turrets** shoot only at missiles, for 3 REA a shot, and take no hardpoint. They draw no dodges and no captain's bonus.
 - **Missile screens** make one try at each missile as it closes in, up to a limit each round, without a gunner.
 - **Ion casters** in the draft take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
+- **Armor by class:** from the Pinnace up, armor grows with a hull's DP to the power 0.3, so ten times the DP gives about twice the armor.
+- **Viruses, EMP, tractor beams and harpoons** come in every class. Their Intensity goes up with the DP of the class's main hull.
 
 The ship designer cannot price the draft's upgrades, which cost more on a bigger hull.
 

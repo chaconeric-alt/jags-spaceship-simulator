@@ -154,12 +154,15 @@ class Book:
         each = [(b, q * num(self.weapons[w].get("Hardpoints"), HARDPOINTS.get(w, 1))) for w, q, b in guns]
         need = sum(n for _, n in each); front = sum(n for b, n in each if b == 0); front_room = have - num(s.get("Extra hardpoints (battery 1)"))
         sizes = self.hardpoints(hull, num(s.get("Extra hardpoints (battery 0)")) + num(s.get("Extra hardpoints (battery 1)")))
-        if sizes:                              # each hardpoint is worth two of the next size down, and two alike can join
-            power = lambda n: 2 ** (n + 1); big = self.size(hull); fixed = [(w, q) for w, q, _ in guns if not num(self.weapons[w].get("Point defense bonus"))]
-            used = sum(q * power(self.size(self.weapons[w])) for w, q in fixed); room = sum(n * power(k) for k, n in sizes.items()); turrets = sum(q for _, q, _ in guns) - sum(q for _, q in fixed)
+        if sizes:                              # each hardpoint is worth two of the next size down, and two alike can join, up to the hull's own class
+            power = lambda n: 2 ** (n + 1); big = self.size(hull); fixed = [(w, q) for w, q, _ in guns if not num(self.weapons[w].get("Point defense bonus"))]; mounted = [(w, q) for w, q in fixed if num(self.weapons[w].get("Hardpoints"), 1)]
+            used = sum(q * power(self.size(self.weapons[w])) for w, q in mounted); room = sum(n * power(k) for k, n in sizes.items()); turrets = sum(q for _, q, _ in guns) - sum(q for _, q in fixed)
             if used > room: found.append(f"its weapons take up {used / power(big):g} hardpoints of its own size and it has {room / power(big):g}")
             for w, _ in fixed:
-                if self.size(self.weapons[w]) > big + 1: found.append(f"the {w} is more than one size too big for it")
+                if self.size(self.weapons[w]) > big: found.append(f"the {w} is above its class, even with hardpoints joined")
+            for w in dict.fromkeys(w for w, _ in fixed):
+                many = sum(q for v, q in fixed if v == w)
+                if many > 1 and not num(self.weapons[w].get("Hardpoints"), 1): found.append(f"it has {many} of the {w}, which takes no hardpoint and is limited to one")
             if turrets > num(hull.get("Point defense turrets")): found.append(f"it has {turrets} point defense turrets and can carry {num(hull.get('Point defense turrets'))}")
         elif hull and need > have: found.append(f"its weapons need {need} hardpoints and it has {have}")
         elif hull and front > front_room: found.append(f"its battery 0 weapons need {front} hardpoints and only {front_room} can be used for battery 0")
