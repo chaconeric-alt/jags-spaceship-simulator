@@ -139,7 +139,7 @@ function drawResults() {
   const lead = Math.abs(s.a - s.b) <= moe && !one ? `${nameA()} and ${foe} are about even` : s.d > s.a && s.d > s.b ? "Most fights have no winner" : s.a > s.b ? `${nameA()} ${one ? "won" : `wins ${pct(s.a)} of fights`}` : `${foe} ${one ? "won" : `wins ${pct(s.b)} of fights`}`;
   const w = (want, t, n) => h("button", { disabled: !n, onclick: guard(() => watch({ want, after: -1 })) }, t), pick = h("input", { type: "number", min: 1, max: r.n, value: 1, "aria-label": "Fight number" });
   kids.push(h("div.panel", null, h("p.verdict", null, lead), winBar(r), h("div.key", null, h("span", null, h("i.fa"), "Side A wins ", h("b", null, pct(s.a))), h("span", null, h("i.fn"), "No winner ", h("b", null, pct(s.d))), h("span", null, h("i.fb"), "Side B wins ", h("b", null, pct(s.b))), one ? null : h("span.muted", null, `${fmt(r.n)} fights, give or take ${(100 * moe).toFixed(1)} points. Seed ${run.seed}.`)),
-    h("div.kpi", null, [[r.rounds.toFixed(1), "average rounds"], [r.median, "half are over by round"], [`${r.low} to ${r.high}`, "rounds in the middle 80%"], [pct(r.near), "reached boarding range"], [pct(r.away / r.n), "won by escaping"], ...(r.boarded ? [[pct(r.boarded / r.n), "won by boarding"]] : []), ...(r.parted ? [[pct(r.parted / r.n), "parted by agreement"]] : []), [pct(r.ran / r.n), "broke off and got away"]].map(([v, t]) => h("div", null, h("b", null, v), h("span", null, t))))));
+    h("div.kpi", null, [[r.rounds.toFixed(1), "average rounds"], [r.median, "half are over by round"], [`${r.low} to ${r.high}`, "rounds in the middle 80%"], [pct(r.near), "reached boarding range"], [pct(r.away / r.n), "won by escaping"], ...(r.boarded ? [[pct(r.boarded / r.n), "won by boarding"]] : []), ...(r.parted ? [[pct(r.parted / r.n), "parted by agreement"]] : []), ...(r.gave_up ? [[pct(r.gave_up / r.n), "won by the enemy giving up"]] : []), [pct(r.ran / r.n), "broke off and got away"]].map(([v, t]) => h("div", null, h("b", null, v), h("span", null, t))))));
   kids.push(h("div.panel", null, h("h2", null, "Watch one of these fights"), h("div.pick", null, w("a", "One side A won", r.a), w("b", "One side B won", r.b), w("draw", "One with no winner", r.none + r.ran), h("span", null, "or fight number"), pick, h("button", { onclick: guard(() => watch({ fight: pick.value - 1 })) }, "Watch"))));
   if (!one) kids.push(h("div.panel.hist", null, h("h2", null, "How many rounds the fights lasted"), histogram(r)));
   const blew = r.ships.some(x => x.destroyed);
@@ -228,6 +228,8 @@ function drawLine(s) {
 
 /* ---------- wiring ---------- */
 function take(d) { if (data?.converge !== d.converge) $("#converge").checked = d.converge;
+  if (data?.start !== d.start) $("#start").value = d.start;
+  $("#pace").textContent = d.pace; $("#pace").hidden = !d.pace;
   data = d; $("#reset").hidden = !d.own; $("#refresh").hidden = !(d.shared && d.shared.direct);
   $("#book").textContent = d.book + (d.shared && d.shared.when ? `, ${new Date(1000 * d.shared.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "");
   for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);
@@ -247,6 +249,6 @@ $("#refresh").addEventListener("click", guard(async () => { busy("Getting the la
 $("#share").addEventListener("click", () => sharing());
 /* starts once every script is loaded */
 document.addEventListener("DOMContentLoaded", guard(async () => {
-  const d = await api("/api/data"); $("#start").value = d.start; take(d);
+  take(await api("/api/data"));
   if (d.shared && d.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
 }));

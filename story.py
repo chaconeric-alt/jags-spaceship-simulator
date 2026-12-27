@@ -96,7 +96,7 @@ class Story:
             getattr(self, "on_" + kind)(group if kind in ("state", "initiative", "bid", "tick", "missile") else group[0])
             i = j
         words = {0: f"No result: the {self.G[E.G_MAX]}-round limit was reached", 1: "Side A wins", 2: "Side B wins",
-                 3: "The ships part by agreement" if how == E.BY_AGREEMENT else "One side broke off and got away", 4: "Both sides are knocked out"}[res]
+                 3: "The ships part by agreement" if how == E.BY_AGREEMENT else "Both fleets give up" if self.steps and self.steps[-1]["k"] == "gaveup" else "One side broke off and got away", 4: "Both sides are knocked out"}[res]
         self.add(4, "result", None, f"{words} after {rounds} round{'' if rounds == 1 else 's'}")
         return dict(result=int(res), rounds=int(rounds), steps=self.steps, problems=self.problems)
 
@@ -361,6 +361,9 @@ class Story:
     def on_undock(self, e):
         for k in (e["ship"], e["target"]): self.ships[k]["dock"] = 0
         self.add(2 if self.steps and self.steps[-1]["r"] == self.round and self.steps[-1]["p"] == 2 else 0, "undock", e["ship"], f"{self.names[e['ship']]} and {self.names[e['target']]} come apart")
+
+    def on_gaveup(self, e):
+        self.add(4, "gaveup", None, f"Side {'AB'[e['side']]}'s fleet gives up", lines=[f"Only {e['left']} of its {e['of']} ships can still fight. A fleet gives up at the end of a round with over half its ships out."], tone="end")
 
     # ---- System Failure, fire and radiation ------------------------------------
     def on_failure(self, e):

@@ -7,7 +7,8 @@ HERE = os.path.join(os.path.dirname(__file__), ".."); sys.path.insert(0, HERE)
 import engine as E, sheets, story, tactics as T
 
 BOOK = sheets.Book(os.path.join(HERE, "Rebalance draft.xlsx"))
-G = BOOK.settings(); G[[E.G_LINE, E.G_TRACK]] = 3      # converging courses are off in the draft, and on for these tests
+DRAFT = BOOK.settings()
+G = E.DEFAULT_SETTINGS.copy(); G[[E.G_LINE, E.G_TRACK]] = 3      # converging courses are off in the draft, and on for these tests
 LOADS = {"guns": ("Autocannon", "Autocannon"), "beams": ("Laser", "Ion caster"), "brawl": ("Rail gun", "Plasma maul"), "missile": ("Missile Pack", "Autocannon"), "torpedo": ("Torpedo Tube", "Autocannon")}
 
 
@@ -186,3 +187,44 @@ def test_hull_hardening_changes_with_every_hull():
     assert {(r[3], r[8]) for r in rows} == {(1, .12), (2, .25), (3, .39)} and len(rows) == 21 and not any(r[4] for r in rows)      # a share of the hull's price, and no price for a class
     head = [c.value for c in wb["Ships"][2]]; price, hull = head.index("Upgrades $"), openpyxl.utils.get_column_letter(head.index("Hull $") + 1)
     for r in range(3, 3 + len(BOOK.ships)): assert f"ROUND(${hull}{r}*IFERROR(INDEX(Upgrades!$I$2:$I$200" in wb["Ships"][r][price].value.replace(" ", "")
+
+
+def test_the_draft_sets_the_pace():
+    assert DRAFT[[E.G_START, E.G_FIGHT_ON, E.G_GIVE_UP, E.G_LINE]].tolist() == [6, 16, 3, 0]
+    assert E.DEFAULT_SETTINGS[[E.G_START, E.G_FIGHT_ON, E.G_GIVE_UP]].tolist() == [10, 0, 0]
+
+
+def ending(S, W, p, settings, seed):
+    """Ships that can still fight on each side when a fight is over, then its result and how it ended."""
+    log = E.new_log(100000); r, rounds, n, how = E.fight(seed, S, W, p, settings, np.zeros((len(S), len(E.OUT)), np.int64), log); names = list(E.EVENTS)
+    last = [x for x in log[:n] if names[x[1]] == "state"][-len(S):]; state = np.array([x[8] for x in last])
+    return [int((state[S[:, E.SIDE] == k] == 0).sum()) for k in (0, 1)], r, how, [names[x[1]] for x in log[:n]].count("gaveup")
+
+
+def test_a_fleet_gives_up_with_over_half_its_ships_out():
+    S, W, _, _ = fleet(["Drekar, guns"] * 4, ["Clipper, guns"]); p = T.Match(S, W, DRAFT).start_plan(); gave = 0
+    for seed in range(200):
+        left, r, how, told_so = ending(S, W, p, DRAFT, seed); assert told_so == (how == E.BY_GIVING_UP)
+        if told_so: gave += 1; assert r == 2 and left == [1, 1]
+        else: assert left[0] != 1 or r == 1      # the last one may still win in the same round
+    assert gave > 5
+    wins = E.simulate(4000, 1, S, W, p[None], DRAFT)[0]; assert 0 < wins[E.BY_GIVING_UP] <= wins[2] and wins[:4].sum() == 4000
+
+
+def test_pairs_runners_and_the_usual_rules_never_give_up():
+    for ships, goal, settings in ((["Drekar, guns"] * 2, E.CRIPPLE, DRAFT), (["Drekar, guns"] * 4, E.ESCAPE, DRAFT), (["Drekar, guns"] * 4, E.CRIPPLE, E.DEFAULT_SETTINGS)):
+        S, W, _, _ = fleet(ships, ["Schooner, guns"], goals=(goal, E.CRIPPLE)); p = T.Match(S, W, settings).start_plan()
+        assert E.simulate(2000, 1, S, W, p[None], settings)[0][E.BY_GIVING_UP] == 0
+
+
+def test_disruption_adds_up_to_a_knockout():
+    S, W, p = duel(); several = 0
+    for seed in range(60):
+        for h in events(S, W, p, DRAFT, seed, "hit"):
+            if not h["gambled"]: assert (h["state"] == 1) == (h["dis"] >= 16); several += h["state"] == 1 and h["disruption"] < 16
+    assert several
+
+
+@pytest.mark.parametrize("a, b", [(["Drekar, guns"] * 4, ["Clipper, beams"]), (["Clipper, torpedo"] * 4, ["Galleon, missile"]), (["Drekar, brawl"] * 5, ["Pinnace, guns"] * 3)])
+def test_the_log_adds_up_at_the_draft_pace(a, b):
+    kinds = [s["k"] for f in told(a, b, seeds=25, settings=DRAFT) for s in f["steps"]]; assert "gaveup" in kinds

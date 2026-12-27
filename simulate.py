@@ -55,8 +55,8 @@ def contact(o, n):
 
 def ended(r):
     """How the fights ended, in words."""
-    none, a, b, ran, away, boarded, parted, both = (int(x) for x in r["wins"])
-    kinds = (("crippled", a + b - away - boarded), ("escaped", away), ("boarded", boarded), ("broke off", ran - parted),
+    none, a, b, ran, away, boarded, parted, both, gave_up = (int(x) for x in r["wins"])
+    kinds = (("crippled", a + b - away - boarded - gave_up), ("escaped", away), ("boarded", boarded), ("gave up", gave_up), ("broke off", ran - parted),
              ("parted by agreement", parted), ("both knocked out", both), ("out of time", none - both))
     return ", ".join(f"{name} {x / r['n']:.1%}" for name, x in kinds if x)
 

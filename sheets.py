@@ -16,7 +16,8 @@ LIGHT = "Light craft"                           # a class below the first, for h
 SLOTS = range(1, 9)                             # the weapon columns a ship may have; most sheets stop at 4
 RULES = {"The Position Line shrinks from round": ("G_LINE", 0), "It loses a space every (rounds)": ("G_LINE_EVERY", 0), "Until this many spaces are left": ("G_LINE_MIN", -1),
          "Shots get +1 to hit from round": ("G_TRACK", 0), "And +1 more every (rounds)": ("G_TRACK_EVERY", 0), "Up to": ("G_TRACK_MAX", 0),
-         "Missile screen bonus": ("G_SCREEN", 0)}      # the optional Rules tab: {rule: (setting, what to add)}. A blank leaves the engine's own value
+         "Missile screen bonus": ("G_SCREEN", 0),
+         "A ship is out once its disruption adds up to": ("G_FIGHT_ON", 0), "Fleets give up from this many ships": ("G_GIVE_UP", 0)}      # the optional Rules tab: {rule: (setting, what to add)}. A blank leaves the engine's own value
 BIG_CREW = 24                                  # with this many, a hit on the crew reaches only some of the decks
 STATIONS = {"ship": 0, "station": 1, "large station": 2}       # what the Kind column on the Hulls tab may say
 LANCE = "Laser Lance"; LANCE_BESIDE = 10300      # such a weapon needs a battery of its own, or the rest of $20,000 in the price
@@ -87,7 +88,7 @@ class Book:
         r = self.weapons.get("Rocket")
         if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         for rule, v in self.rules.items():
-            setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN") else 1
+            setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP") else 1
             if num(v) + more < least: raise SystemExit(f'"{rule}" on the Rules tab must be {least - more} or more.')
             G[getattr(E, setting)] = num(v) + more
         return G

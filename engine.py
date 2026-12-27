@@ -15,7 +15,7 @@ except ImportError:  # still correct without numba, but hundreds of times slower
     def njit(*a, **k):
         return a[0] if a and callable(a[0]) else (lambda f: f)
 
-VERSION = "1.10"
+VERSION = "1.11"
 
 # ---- ship columns ---------------------------------------------------------
 SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
@@ -86,21 +86,22 @@ SETTINGS = ("start", "max_rounds", "structure", "boarding_skill", "missile_range
             "missile_targeting", "flare_bonus", "soft_kill", "jam_step", "stealth_lock", "stealth_mod", "decoy_odds",
             "protection", "parasite_intensity", "grip_cost", "burn_rounds", "escape_ticks", "past_limit", "suite_rea",
             "gambling", "fight_on", "called", "blow_up", "break_free", "nitro_pull", "burn_pull",
-            "line_from", "line_every", "line_min", "track_from", "track_every", "track_max", "closing", "screen_bonus")
+            "line_from", "line_every", "line_min", "track_from", "track_every", "track_max", "closing", "screen_bonus", "give_up")
 (G_START, G_MAX, G_STRUCT, G_TEAM, G_MRANGE, G_MSPEED, G_MPEN, G_MMOD, G_MFUEL, G_MDMG,
  G_RDMG, G_CHARGED, G_MOFF, G_MBLAST, G_RBLAST, G_MTARGET, G_FLARE,
  G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP, G_BURN, G_CLEAR, G_PAST, G_SUITE,
  G_GAMBLE, G_FIGHT_ON, G_CALLED, G_BLOW_UP, G_BREAK, G_NITRO_PULL, G_BURN_PULL,
- G_LINE, G_LINE_EVERY, G_LINE_MIN, G_TRACK, G_TRACK_EVERY, G_TRACK_MAX, G_CLOSING, G_SCREEN) = range(len(SETTINGS))
+ G_LINE, G_LINE_EVERY, G_LINE_MIN, G_TRACK, G_TRACK_EVERY, G_TRACK_MAX, G_CLOSING, G_SCREEN, G_GIVE_UP) = range(len(SETTINGS))
 DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2, 1, 11, 5, 8,
                              1, 0, -6, 0, 1, 2, 4,
-                             0, 1, 1, 0, 1, 12, 0, 4], np.int64)
+                             0, 1, 1, 0, 1, 12, 0, 4, 0], np.int64)
 # gambling lets captains take System Failure rolls. fight_on keeps a ship going after 16 or more disruption from one hit, with a
 # chance that 8 of it cannot be repaired. It is then out once its disruption reaches this number in all. blow_up makes firing captains
 # destroy a ship at 0 or less on the System Failure table, where they otherwise wreck its engines. boarding_skill is the bonus of the boarders who work on security and the computer.
 # break_free lets a grappled ship try to pull loose, and nitro_pull and burn_pull are what nitro and a Hard Burn add to that
 # Converging courses, off at 0: from round line_from the Position Line loses an end space every line_every rounds, from alternate ends, until it is
 # line_min ticks long, and ships on a lost space move in with it. It has no ends while anyone is trying to get away, or in a fight with a station.
+# give_up is the smallest fleet that gives up, and so loses, at the end of a round with over half its ships out. 0 means nobody does
 # From round track_from every shot at a ship gets +1, and +1 more every track_every rounds, up to track_max. closing is that bonus now; `fight` sets it
 
 # Damage multipliers by (roll + modifier), JAGS core p. 59.
@@ -117,8 +118,8 @@ O_SURV, O_ESC, O_SHOT, O_HIT, O_DEALT, O_TAKEN, O_RSUM, O_RN, O_DR, O_DN, O_LAUN
 
 # how fights ended, as counted by simulate(). The first four add up to every fight, and the rest say more about them.
 ENDS = ("no result", "side 0 wins", "side 1 wins", "broke off", "won by escaping", "won by boarding",
-        "parted by agreement", "both knocked out")
-BY_ESCAPE, BY_BOARDING, BY_AGREEMENT = 4, 5, 6
+        "parted by agreement", "both knocked out", "won by the enemy giving up")
+BY_ESCAPE, BY_BOARDING, BY_AGREEMENT, BY_GIVING_UP = 4, 5, 6, 8
 
 # ---- the log ------------------------------------------------------------------
 # Each log row is: round, event code, then the event's own columns, named here in order.
@@ -175,12 +176,13 @@ EVENTS = {
     "converge": "low high bonus moved",
     "screen": "ship slot dice bonus penalty margin left",
     "stripped": "ship by gun lost left",
+    "gaveup": "side left of",
 }
 (EV_STATE, EV_ESCAPE, EV_SITUATION, EV_RUN, EV_ENGINEER, EV_PILOT, EV_SENSORS, EV_NITRO, EV_INIT, EV_MISSILE,
  EV_BID, EV_TICK, EV_ALLOCATE, EV_DOGFIGHT, EV_HOLD, EV_SHOT, EV_DODGE, EV_DAMAGE, EV_HIT, EV_LOCK, EV_LAUNCH,
  EV_INTERCEPT, EV_LEAVE, EV_FUEL, EV_CAPTAIN, EV_ASSISTANT, EV_OVERRUN, EV_FLARE, EV_SOFTKILL, EV_DECOYED,
  EV_RESIST, EV_HELD, EV_RELEASE, EV_FREE, EV_PURGE,
- EV_FAILURE, EV_WOUNDED, EV_BURNING, EV_FIX, EV_LASTING, EV_RAM, EV_DOCK, EV_BREACH, EV_BOARDERS, EV_SEIZE, EV_UNDOCK, EV_CLAMP, EV_PART_HIT, EV_CONVERGE, EV_SCREEN, EV_STRIPPED) = range(len(EVENTS))
+ EV_FAILURE, EV_WOUNDED, EV_BURNING, EV_FIX, EV_LASTING, EV_RAM, EV_DOCK, EV_BREACH, EV_BOARDERS, EV_SEIZE, EV_UNDOCK, EV_CLAMP, EV_PART_HIT, EV_CONVERGE, EV_SCREEN, EV_STRIPPED, EV_GAVEUP) = range(len(EVENTS))
 LOG_WIDTH = 2 + max(len(v.split()) for v in EVENTS.values())
 M_CLOSER, M_ARRIVED, M_EVADED, M_HIT, M_SPENT, M_BLAST, M_FOOLED = range(7)     # what happened to a missile
 H_RECHARGE, H_RANGE, H_AMMO, H_TARGET, H_POOR, H_REA, H_PASSED, H_SAVE, H_LOCK, H_REACH, H_DOWN, H_HELD = range(12)      # why a gun held fire
@@ -463,7 +465,7 @@ def tied(i, to, W, pos, state, fx):
 @njit(cache=True)
 def fight(seed, S, W, plans, G, out, log):
     """One fight. Returns the result, the rounds it took, how many log rows were used, and how it ended
-    (BY_ESCAPE, BY_BOARDING, BY_AGREEMENT or 0). The result is 1 if side 0 wins, 2 if side 1 wins,
+    (BY_ESCAPE, BY_BOARDING, BY_AGREEMENT, BY_GIVING_UP or 0). The result is 1 if side 0 wins, 2 if side 1 wins,
     0 for the round limit, 3 if one side broke off and got away, 4 if both were knocked out."""
     np.random.seed(seed)
     G = G.copy(); S = S.copy(); W = W.copy()  # wounds and failed systems change these as the fight goes on
@@ -1174,11 +1176,20 @@ def fight(seed, S, W, plans, G, out, log):
             if passing < 0 or result: break
             retarget(S, state, pos, target)
         if result: break
+        if G[G_GIVE_UP]:
+            for side in range(2):
+                left, of = beaten(side, S, state, G)
+                if of == 0: continue
+                result = 2 - side if result == 0 else 3        # both at once is nobody's win
+                how = BY_GIVING_UP if result < 3 else 0
+                if rec:
+                    L = note(log, ln, rnd, EV_GAVEUP); L[2] = side; L[3] = left; L[4] = of
+            if result: break
         retarget(S, state, pos, target)
     if rec:
         note_states(log, ln, rnd, pos, dp_lost, bp, field, dis, state, far, ammo_m, ammo_r, nitro, fly, burn, run, decoys, ew, W, fx, mfx, hx)
     for i in range(ns):
-        if state[i] == 2 and S[i, SIDE] == result - 1: how = BY_ESCAPE
+        if state[i] == 2 and S[i, SIDE] == result - 1 and how != BY_GIVING_UP: how = BY_ESCAPE
         out[i, O_SURV] += state[i] != 1
         out[i, O_ESC] += state[i] == 2
         out[i, O_TAKEN] += dp_lost[i]
@@ -1248,6 +1259,17 @@ def verdict(S, state):
             if S[i, SIDE] == side and state[i] == 0: left += 1
         if left == 0: return 3
     return 0
+
+
+@njit(cache=True)
+def beaten(side, S, state, G):
+    """How many ships a fleet that gives up has left, and how many it had; 0 and 0 for a side that fights on."""
+    left = of = 0
+    for i in range(S.shape[0]):
+        if S[i, SIDE] != side: continue
+        if S[i, GOAL] == ESCAPE or S[i, STATION]: return 0, 0      # already getting away, or nowhere to go
+        of += 1; left += state[i] == 0
+    return (left, of) if of >= G[G_GIVE_UP] and 2 * left < of else (0, 0)
 
 
 @njit(cache=True)

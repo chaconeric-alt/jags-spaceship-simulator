@@ -110,7 +110,7 @@ def test_other_websites_are_refused(site):
 
 def test_converging_courses_tick_box():
     a, b = [ship("The Last Minute")], [ship("Night Raid")]; rules = lambda **k: A.arrays(a, b, k)[2][[E.G_LINE, E.G_TRACK]].tolist()
-    assert rules() == [0, 0] and rules(converge=False) == [0, 0] and rules(converge=True) == [3, 3] and A.data()["converge"] is False
+    assert rules() == [0, 0] and rules(converge=False) == [0, 0] and rules(converge=True) == [3, 3] and A.data()["converge"] is False and A.data()["pace"] == ""
 
 
 def test_the_rebalance_draft_loads():
@@ -118,6 +118,7 @@ def test_the_rebalance_draft_loads():
     try:
         A.book = app.sheets.Book(os.path.join(app.HERE, "Rebalance draft.xlsx")); d = A.data()
         assert d["converge"] is False and not any(s["problems"] for s in d["ships"])
+        assert d["start"] == 6 and "adds up to 16" in d["pace"] and "3 or more ships" in d["pace"]
         assert A.arrays([ship("Stock Drekar", 2)], [ship("Stock Pinnace")], dict(converge=True))[2][E.G_LINE] == 3
         with pytest.raises(app.Problem, match="designer"): A.design(dict(copy="Stock Pinnace"))
     finally: A.book = old
