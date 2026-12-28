@@ -771,8 +771,8 @@ def fight(seed, S, W, plans, G, out, log):
         for i in range(ns):                   # every operator has rolled, so now the jammers bite
             if state[i]: continue
             jam = 0
-            for j in range(ns):
-                if state[j] == 0 and S[j, SIDE] != S[i, SIDE]: jam = max(jam, ew[j, X_JAMS])
+            for j in range(ns):                   # a level 3 operator works through any jammer
+                if state[j] == 0 and S[j, SIDE] != S[i, SIDE] and S[i, SENS_LV] < 3: jam = max(jam, ew[j, X_JAMS])
             ew[i, X_JAMMED] = jam; ease = eased(-dis[i] - fx[i, F_VIRUS] - 2 * fx[i, F_BLIND] - jam, S[i, SENS_LV])
             m = sensing[i, 0] + S[i, SENS] + ease + sensing[i, 1] - 10; ew[i, X_SENS] = m; jobs = sensing[i, 2]
             ew[i, X_SUITE] = m if jobs & J_SUITE else -99

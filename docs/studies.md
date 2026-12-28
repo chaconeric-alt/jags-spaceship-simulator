@@ -51,7 +51,7 @@ The ship designer cannot price the draft's upgrades, which cost more on a bigger
 A sensor operator makes one roll a round, and each job costs REA. Running the Sensor Suite or ECM costs 8, as the rulebook says, so most operators can run only one of them. Running a jammer, launching a decoy, firing a flare or turning ECM on a missile costs 5. Captains choose which jobs to pay for. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.
 
 - **ECM on a missile:** the roll takes -4 and must be made by the missile's targeting score, 4.
-- **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level.
+- **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level. An operator of level 3 or higher is not affected.
 - **Decoy:** half of the shots and missiles go for it until a hit destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
 - **Stealth hull:** from 1 tick or more, an enemy whose sensor roll is not made by 4 takes -3 to hit and cannot launch missiles. A Hard Burn gives the ship away.
 

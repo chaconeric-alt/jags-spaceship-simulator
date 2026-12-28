@@ -294,6 +294,14 @@ def test_jammer_takes_two_a_level_from_enemy_sensors():
     assert seen == {True, False}
 
 
+def test_level_3_operators_ignore_jammers():
+    p = watching(E.J_JAM)
+    for level, jams in ((1, True), (2, True), (3, False), (4, False)):
+        S = DUEL.copy(); S[0, E.JAMMER] = 3; S[1, E.SENS_LV] = level
+        rows = [e for _, _, e in events(S, GUNS, p, "sensors") if e["ship"] == 1]
+        assert {e["jam"] for e in rows} == ({0, 6} if jams else {0})
+
+
 def test_decoy_draws_half_the_shots_until_hit():
     S = with_(DUEL, dp=10**8); S[0, E.DECOYS] = 99; S[0, E.SENS] = 20; G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 20      # nobody is hurt, and the decoys always work
     p = watching(E.J_DECOY); shots = [e for _, _, e in events(S, GUNS, p, "shot", G=G) if e["target"] == 0]; fooled = [e for _, _, e in events(S, GUNS, p, "decoyed", G=G)]
