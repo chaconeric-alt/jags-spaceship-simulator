@@ -79,16 +79,15 @@ class Book:
         G[E.G_START] = num(self.setup.get("Starting distance (ticks)"), 10)
         G[E.G_CHARGED] = int(self.setup.get("Slow weapons start charged") == "Yes")
         G[E.G_MAX] = num(self.setup.get("Stop after (rounds)"), 100)
-        for name, i in (("Missile", E.G_MDMG), ("Rocket", E.G_RDMG)):
-            if name in self.weapons: G[i] = num(self.weapons[name]["Damage"])
-        m = self.weapons.get("Missile")
+        m, r = (self.weapons.get(n) for n in self.ammo({}))
+        for w, i in ((m, E.G_MDMG), (r, E.G_RDMG)):
+            if w: G[i] = num(w["Damage"])
         if m:
             G[E.G_MRANGE] = num(m["Max range (km)"]) // 1000; G[E.G_MSPEED] = num(m["Speed (ticks/round)"], 1)
-            G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m["Damage modifier on impact"])
-            G[E.G_MFUEL] = num(m["Rounds of fuel"], 10)
+            G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m.get("Damage modifier on impact"), G[E.G_MMOD])
+            G[E.G_MFUEL] = num(m.get("Rounds of fuel"), 10)
             G[E.G_MBLAST] = num(m.get("Proximity damage"), G[E.G_MDMG] // 10); G[E.G_MTARGET] = num(m.get("Targeting score"), 4)
         if "Parasite" in self.weapons: G[E.G_PARASITE] = num(self.weapons["Parasite"].get("Intensity"), G[E.G_PARASITE])
-        r = self.weapons.get("Rocket")
         if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         for rule, v in self.rules.items():
             setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP") else 1
@@ -128,8 +127,9 @@ class Book:
             who = f"Gunner {k + 1}" if c.get(f"Gunner {k + 1} bonus") is not None else "Gunner"
             g += [num(c.get(f"{who} {what}"), num(c[f"Gunner {what}"])) for what in ("initiative", "REA", "bonus", "level")]
             w = self.weapons[self.gun_names(name, s)[k]]; effect = str(w.get("Effect") or "damage").strip().lower()
+            para = self.weapons.get(self.ammo(w)[0].replace("Missile", "Parasite"), {}) if w["Kind"] == "Launcher" and not num(w.get("Missiles per launch")) else w
             if effect not in EFFECTS: raise SystemExit(f'"{w["Effect"]}" on the Weapons tab is not an effect the simulator knows. It knows {", ".join(EFFECTS)}.')
-            g += [num(w.get("Shots per battle")), EFFECTS[effect], num(w.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" or w.get("Limited range") == "Yes" or num(w.get("Missiles per launch")) else 0,
+            g += [num(w.get("Shots per battle")), EFFECTS[effect], num(para.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" or w.get("Limited range") == "Yes" or num(w.get("Missiles per launch")) else 0,
                   num(w.get("Point defense bonus")), num(w.get("Extra field damage %")), num(w.get("Missiles per launch")), num(w.get("Speed (ticks/round)"), 1), num(w.get("Penalty to be shot down")), int(w.get("Torpedo") == "Yes")]
         return row, guns
 
@@ -168,7 +168,7 @@ class Book:
                 for w, q, c in guns:
                     row = self.weapons[w]; split = num(row.get("Guns per hardpoint"), 1)
                     if num(row.get("Point defense bonus")) or not num(row.get("Hardpoints"), 1) or (many and c != b): continue
-                    mounted += [self.size(row) + (SPLIT_DOWN if split > 1 else 0)] * -(-q // split)
+                    mounted += [self.size(row) + (SPLIT_DOWN if split > 1 else 0)] * -(-q // split) * num(row.get("Hardpoints"), 1)
                 left = self.unmounted(mounted, room)
                 if left: found.append(f"{left} of its {f'battery {b} ' if many else ''}weapons {'has' if left == 1 else 'have'} no hardpoint. Each takes one of its own size or larger, or two of the next size down joined")
             for w, _, b in guns:
@@ -189,7 +189,7 @@ class Book:
                 found.append(f"the {w} must have a battery of its own, unless its full price of ${num(self.weapons[w]['Price']) + self.lance_extra(w):,} is paid")
             if w.startswith("Station") and str(hull.get("Kind") or "Ship") == "Ship": found.append(f"only a space station can mount the {w}")
             if not sizes and self.size(self.weapons[w]) > self.size(hull): found.append(f"the {w} is too big for it. It can mount weapons up to {CLASSES[self.size(hull)]} class")
-            if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
+            if w.startswith("Spinal Rail Cannon") and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
         if num(s.get("Decoys carried")) and s.get("Flare Canister") != "Yes": found.append("it carries decoys but has no Flare Canister to launch them")
         if s.get("Shield Recharge") == "Yes" and not num(s.get("Power Field")): found.append("the Shield Recharge Module needs a shield generator")
@@ -235,12 +235,13 @@ class Book:
 
     def ammo(self, tube):
         """What a missile tube fires: the names of its missile and its rocket on the Weapons tab."""
-        c = CLASSES[self.size(tube)]
+        c = CLASSES[self.size(tube)]; z = "ABCDEFG"[self.size(tube) + 1]
+        if f"Missile {z}" in self.weapons: return f"Missile {z}", f"Rocket {z}"      # a sheet whose weapons are sorted by hardpoint size
         return ("Missile", "Rocket") if c == CLASSES[0] else (f"{c} Torpedo", f"{c} Rocket")
 
     def missile_size(self, tube):
         """Damage of a tube's missiles as a percentage of a Pinnace's."""
-        big = self.weapons.get(self.ammo(tube)[0]); small = self.weapons.get("Missile")
+        big = self.weapons.get(self.ammo(tube)[0]); small = self.weapons.get(self.ammo({})[0])
         return round(100 * num(big["Damage"]) / num(small["Damage"])) if big and small else 100
 
     def lance_extra(self, w):

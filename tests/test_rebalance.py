@@ -235,6 +235,18 @@ def test_the_log_adds_up_at_the_draft_pace(a, b):
     kinds = [s["k"] for f in told(a, b, seeds=25, settings=QUITTERS) for s in f["steps"]]; assert "gaveup" in kinds
 
 
+def test_a_tube_fires_missiles_and_parasites_of_its_own_size():
+    G = BOOK.settings(); assert G[E.G_MDMG] == BOOK.weapons["Missile B"]["Damage"] and G[E.G_RDMG] == BOOK.weapons["Rocket B"]["Damage"]
+    for z, ship in (("A", "Stock Drekar"), ("B", "Stock Pinnace"), ("D", "Stock Clipper"), ("G", "Stock Behemoth")):
+        row, guns = BOOK.ship(ship, "Everyday crew", 0, 0, E.CRIPPLE, 0, {"Weapon 1": f"Missile Tube {z}", "Qty": 1})
+        assert abs(guns[0][E.W_DMG] * G[E.G_MDMG] / 100 / BOOK.weapons[f"Missile {z}"]["Damage"] - 1) < .01 and guns[0][E.W_INT] == BOOK.weapons[f"Parasite {z}"]["Intensity"]
+
+
+def test_a_spinal_rail_cannon_takes_two_hardpoints_and_a_capacitor():
+    s = dict(BOOK.ships["Stock Pinnace"], **{"Weapon 1": "Spinal Rail Cannon B", "Qty": 1, "Capacitor": "Yes"}); assert not BOOK.problems("x", s)
+    assert BOOK.problems("x", dict(s, Capacitor="No")) and BOOK.problems("x", dict(s, **{"Weapon 2": "Autocannon B", "Qty#2": 1, "Battery#2": 0}))
+
+
 def test_armor_grows_more_slowly_than_the_ship():
     main = ["Drekar", "Pinnace", "Schooner", "Clipper", "Galleon", "Cruiser", "Behemoth"]; hulls = [BOOK.hulls[h] for h in main]
     value = {(r[1], r[3]): r[5] for r in openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"), data_only=True)["Upgrades"].iter_rows(min_row=2, values_only=True) if r[2] == "Armor"}
@@ -245,9 +257,9 @@ def test_armor_grows_more_slowly_than_the_ship():
 
 def test_every_class_has_the_extra_gear():
     ups = [r for r in openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"), data_only=True)["Upgrades"].iter_rows(min_row=2, values_only=True) if r[0]]
-    for gear in ("Flywheel", "Capacitor", "Nitro charge", "Stealth Hull", "Shield Recharge", "Flare Canister", "Flare", "Decoy", "Jammer", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Boarding Penetrator", "Marine"):
+    for gear in ("Flywheel", "Capacitor", "Nitro charge", "Stealth Hull", "Shield Recharge", "Flare Canister", "Flare", "Decoy", "Jammer", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Boarding Penetrator", "Marine", "Missile", "Rocket", "Parasite"):
         costs = [r[4] for r in ups if r[2] == gear]; assert len(costs) == 7 and costs == sorted(costs) and costs[0] > 0
-    for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance"):
+    for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance", "Spinal Rail Cannon", "Missile Tube", "Missile", "Rocket", "Parasite"):
         rows = [BOOK.weapons[f"{w} {z}"] for z in "ABCDEFG"]; assert [BOOK.size(r) for r in rows] == list(range(-1, 6)) and all(a["Price"] < b["Price"] for a, b in zip(rows, rows[1:]))
     ws = openpyxl.load_workbook(os.path.join(HERE, "Rebalance draft.xlsx"))["Ships"]; head = [c.value for c in ws[2]]; f = ws.cell(3, head.index("Upgrades $") + 1).value
     for c in head[head.index("Notes") + 1:]: assert f"{openpyxl.utils.get_column_letter(head.index(c) + 1)}3" in f, c      # each column is in the price
