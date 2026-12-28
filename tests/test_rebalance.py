@@ -170,10 +170,8 @@ def test_what_fits():
     assert any("above its class" in x for x in wrong(Weapon_1="Autocannon C", Qty=1))      # joining stops at the hull's own class
     joined = {f"Weapon {k}": None for k in range(1, 9)}; joined.update({"Weapon 1": "Autocannon C", "Qty": 2})
     assert not BOOK.problems("Stock Schooner", {**BOOK.ships["Stock Schooner"], **joined})      # one C of its own, and two B joined
-    assert wrong(Weapon_1="Autocannon A", Qty=4)                           # one weapon to a hardpoint, so four light guns need twin mounts
-    assert not wrong(Weapon_1="Twin Autocannon A", Qty=2) and wrong(Weapon_1="Twin Autocannon A", Qty=3)
-    assert any("above its class" in x for x in wrong(Weapon_1="Quad Autocannon A", Qty=1))      # it takes a size C hardpoint
-    assert not wrong(Weapon_1="Autocannon A", Qty=2)                       # a hardpoint may hold something smaller
+    assert wrong(Weapon_1="Autocannon A", Qty=3) and not wrong(Weapon_1="Autocannon A", Qty=2)      # one weapon to a hardpoint, of its size or smaller
+    assert any("above its class" in x for x in wrong(Weapon_1="Autocannon A (split)", Qty=3))      # splitting goes two sizes down, and there is no such gun
     assert not wrong(**{"Weapon 2": "Knife Laser B", "Qty#2": 1})               # it takes no hardpoint
     assert any("limited to one" in x for x in wrong(**{"Weapon 2": "Systems Virus B", "Qty#2": 2}))
     assert any("point defense" in x for x in wrong(**{"Weapon 2": "Point Defense Turret", "Qty#2": 3}))
@@ -183,9 +181,10 @@ def test_there_is_a_stock_ship_for_every_hull():
     assert set(BOOK.ships) == {f"Stock {h}" for h in BOOK.hulls}
     for n, s in BOOK.ships.items():
         hull = BOOK.hulls[s["Hull"]]; guns = BOOK.gun_names(n); sizes = BOOK.hardpoints(hull)
-        assert not BOOK.problems(n) and len(guns) == sum(sizes.values())      # a gun of its own size in every hardpoint
+        assert not BOOK.problems(n) and len(guns) == sum(sizes.values()) == hull["Hardpoints"]      # a gun of its own size in every hardpoint
         assert all(w.startswith("Autocannon") and sizes[BOOK.size(BOOK.weapons[w])] == guns.count(w) for w in guns)
-        assert sheets.num(s["Total price"]) == sheets.num(hull["Price"]) + sum(sheets.num(BOOK.weapons[w]["Price"]) for w in guns)
+        cost = sum(sheets.num(s[f"Qty{x}"]) * sheets.num(BOOK.weapons[s[f"Weapon {k}"]]["Price"]) * (.5 if s[f"Battery{x}"] > 1 else 1) for k in sheets.SLOTS if s[f"Weapon {k}"] for x in ["" if k == 1 else f"#{k}"])
+        assert sheets.num(s["Total price"]) == sheets.num(hull["Price"]) + cost      # guns outside battery 1 are half price
 
 
 def test_hull_hardening_changes_with_every_hull():
@@ -262,6 +261,15 @@ def test_filling_hardpoints():
     assert left([2, 0], {2: 1, 0: 1}) == 0 and left([-1, -1], {2: 2}) == 0
 
 
+def test_a_split_hardpoint_holds_three_guns_two_sizes_down():
+    def wrong(q): return BOOK.problems("Stock Schooner", {**BOOK.ships["Stock Schooner"], "Weapon 1": "Autocannon A (split)", "Qty": q})
+    assert not wrong(3) and wrong(4)                                       # it has one size C hardpoint
+    splits = {n: w for n, w in BOOK.weapons.items() if sheets.num(w.get("Guns per hardpoint")) > 1}; assert len(splits) == 40
+    for n, w in splits.items():
+        gun, z = n[:-10], n[-9]; plain = BOOK.weapons[f"{gun} {z}"]; full = BOOK.weapons[f"{gun} {chr(ord(z) + 2)}"]
+        assert abs(3 * w["Price"] - full["Price"]) <= 2 and all(w[k] == plain[k] for k in ("Damage", "Class", "Shots per round", "To-hit bonus"))
+
+
 def test_smaller_extra_hardpoints():
     def wrong(hull="Stock Clipper", **k): return BOOK.problems(hull, {**BOOK.ships[hull], "Weapon 3": "Autocannon B", "Qty#3": 1, "Battery#3": 0, **k})
     one, two, three = (f"Extra hardpoints, {d} smaller" for d in (1, 2, 3))
@@ -270,47 +278,25 @@ def test_smaller_extra_hardpoints():
     assert any("no hardpoint 2 sizes smaller" in x for x in wrong("Stock Pinnace", **{two: 1}))
 
 
-def test_mounts_cost_what_a_full_size_gun_does():
-    mounts = {n: w for n, w in BOOK.weapons.items() if sheets.num(w.get("Guns per mount")) > 1}; assert len(mounts) == 88
-    for n, w in mounts.items():
-        word, gun, z = n.split(" ")[0], n.split(" ", 1)[1][:-2], n[-1]; down = {"Twin": 1, "Quad": 2}[word]; full = BOOK.weapons[f"{gun} {'ABCDEFG'['ABCDEFG'.index(z) + down]}"]
-        assert (w["Price"], w["Class"], w["Damage"]) == (full["Price"], full["Class"], BOOK.weapons[f"{gun} {z}"]["Damage"])
+def test_each_battery_has_its_own_hardpoints():
+    def wrong(**k): return BOOK.problems("Stock Galleon", {**BOOK.ships["Stock Galleon"], **{c.replace("_", "#"): v for c, v in k.items()}})
+    assert not wrong() and any("battery 1" in x for x in wrong(Battery_2=1)) and any("batteries 1 to 3" in x for x in wrong(Battery_2=0))
+    assert any("battery 2" in x for x in wrong(Qty_2=5)) and not wrong(Qty_2=5, **{"Extra hardpoints, 1 smaller": 1, "Extras in battery": 2})
+    assert any("has 3" in x for x in wrong(**{"Extras in battery": 4}))
 
 
-def mounted(foe="Schooner, guns", change=None):
-    return fleet(["Clipper, guns"], [foe], change=({"Weapon 1": "Quad Autocannon B", "Qty": 3, "Weapon 2": None, "Weapon 3": None}, change or {}))
-
-
-def test_one_roll_lands_a_gun_for_every_two_points():
-    S, W, names, guns = mounted(); p = T.Match(S, W, DRAFT).start_plan(); many = part = 0
-    for seed in range(40):
-        shots = [e for e in events(S, W, p, DRAFT, seed, "shot") if e["ship"] == 0 and e["margin"] >= 0]; volleys = events(S, W, p, DRAFT, seed, "volley")
-        assert len(volleys) == len(shots)
-        for e, v in zip(shots, volleys): assert v["hits"] == min(4, 1 + e["margin"] // 2) and 0 <= v["dodged"] <= v["hits"]; many += v["hits"] > 1; part += 0 < v["dodged"] < v["hits"]
-    assert many and part
-
-
-def test_a_mount_is_better_against_smaller_ships_only():
-    for foe, bonus in (("Schooner, guns", 2), ("Clipper, guns", 0), ("Galleon, guns", 0)):
-        S, W, _, _ = mounted(foe); p = T.Match(S, W, DRAFT).start_plan(); assert {e["mount"] for e in events(S, W, p, DRAFT, 1, "shot") if e["ship"] == 0} == {bonus}
-
-
-def test_armor_counts_against_every_gun_that_hits():
-    S, W, _, _ = mounted("Schooner, guns", {"Power Field": 800}); p = T.Match(S, W, DRAFT).start_plan(); full = 0
-    log = E.new_log(60000); names = list(E.EVENTS)
-    for seed in range(40):
-        log[:] = 0; E.fight(seed, S, W, p, DRAFT, np.zeros((len(S), len(E.OUT)), np.int64), log); landed = each = 0
-        for x in log:
-            if not x[0]: continue
-            kind = names[x[1]]; e = dict(zip(E.EVENTS[kind].split(), (int(v) for v in x[2:])))
-            if kind == "volley": landed = e["hits"] - e["dodged"]
-            if kind == "damage" and e["ship"] == 0: each = e["total"]
-            if kind == "hit" and e["ship"] == 1 and landed and each:
-                assert e["damage"] == landed * each and e["armor_took"] == min(landed * each - e["field_took"], landed * S[1, E.DR]); full += landed > 1; landed = each = 0
-    assert full
-
-
-def test_the_log_adds_up_with_mounts():
-    S, W, names, guns = mounted("Schooner, guns", {"Power Field": 800}); teller = story.Story(S, W, DRAFT, names, guns); p = T.Match(S, W, DRAFT).start_plan(); kinds = set()
-    for seed in range(20): f = teller.tell(seed, p); assert not f["problems"], f["problems"][:3]; kinds |= {s["k"] for s in f["steps"]}
-    assert "volley" in kinds
+@pytest.mark.parametrize("foes, most", [(1, 1), (2, 2), (4, 3)])
+def test_one_battery_to_a_target(foes, most):
+    S, W, names, guns = [], [], [], []
+    for side, ship, n in ((0, "Stock Galleon", 1), (1, "Stock Clipper", foes)):
+        for _ in range(n): row, g = BOOK.ship(ship, "Everyday crew", side, side, E.CRIPPLE, len(S)); S.append(row); W += g; names.append(f"{ship} {len(S)}"); guns += BOOK.gun_names(ship)
+    S, W = np.array(S, np.int64), np.array(W, np.int64); p = T.Match(S, W, DRAFT).start_plan(); p[:, :, E.P_RANGE] = 0; seen = 0
+    for seed in range(20):
+        log = events(S, W, p, DRAFT, seed, "shot"); out = {(e["round"], e["ship"]) for e in events(S, W, p, DRAFT, seed, "hit") if e["state"]}
+        by = {}
+        for e in log:
+            if e["ship"] == 0: by.setdefault(e["round"], {}).setdefault(e["target"], set()).add(int(W[e["gun"], E.W_BAT]))
+        for r, targets in by.items():
+            if not any(x == r for x, _ in out): assert all(len(b) == 1 for b in targets.values()), (seed, r, targets)
+            seen = max(seen, len(set().union(*targets.values())))
+    assert seen == most

@@ -524,7 +524,7 @@ class Story:
         i, t, w = e["ship"], e["target"], e["gun"]; lv = int(self.W[w, E.W_GUN_LV])
         raw = e["range_mod"] + e["suite"] - e["dis"] + e["jinx"] + e["blur"] - e["defense"] + e["ecm"] + e["hide"] + e["called"]
         r = roll("To hit", e["dice"], [("Skill", e["skill"]), (f"Range {dist(e['km'])}", e["range_mod"]), ("Sensor Suite", e["suite"])] + self.sick(i, e["dis"]) + [("Targeting virus", e["jinx"]), ("Sensors hurt by EMP", e["blur"]), (f"{self.names[t]}'s Defense", -e["defense"]), ("ECM", e["ecm"]), ("Stealth hull", e["hide"]), ("Aimed at a component", e["called"])]
-                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), ("Aim", e["aim"]), ("Captain", e["lent"]), ("Converging courses", e["closing"]), ("Several guns against a smaller ship", e["mount"])])
+                 + eased(raw, e["eased"], lv) + [("Weapon", e["bonus"]), ("Offense", e["offense"]), ("Aim", e["aim"]), ("Captain", e["lent"]), ("Converging courses", e["closing"])])
         if r["by"] != e["margin"]: self.problems.append(f"Round {self.round}: a shot's modifiers give {r['by']}, the engine has {e['margin']}")
         self.add(3, "shot", i, f"{self.names[i]}, {self.gun(w)} fires at {self.names[t]} and {'hits by ' + str(r['by']) if r['ok'] else 'misses by ' + str(-r['by'])}",
                  [r], [f"Range penalty is -1 per {self.W[w, E.W_KM]:,} km."] + ([f"The Capacitor Grid puts {e['charge']} points into this shot."] if e["charge"] else []), "good" if r["ok"] else "bad")
@@ -535,13 +535,6 @@ class Story:
         head = f"{self.names[i]} dodges, but the shot had missed anyway" if miss else f"{self.names[i]} {'dodges the shot' if e['worked'] else 'fails to dodge'}"
         line = "The dodge is called before the shot is rolled, so it is spent." if miss else f"The shot hit by {e['needed']}, so the dodge must be made by {e['needed']} or more."
         self.add(3, "dodge", i, head, [r], [line, f"{e['left']} dodge{'' if e['left'] == 1 else 's'} left this round."], "quiet" if miss else "good" if e["worked"] else "bad")
-
-    def on_volley(self, e):
-        n = e["hits"] - e["dodged"]
-        self.add(3, "volley", e["ship"], f"{n} of the {e['guns']} guns in {self.names[e['ship']]}'s {self.gun(e['gun'])} {'hits' if n == 1 else 'hit'}",
-                 lines=[f"One gun hits, and one more for every {e['step']} points the roll was made by, up to {e['guns']}."]
-                 + ([f"The dodge avoids {e['dodged']}: every hit whose own margin it equals."] if e["dodged"] else [])
-                 + (["They share one armor save and one damage roll, and armor counts against each."] if n > 1 else []), tone="good" if n else "quiet")
 
     def on_damage(self, e):
         rs = []; lines = []; base = e["base"]
