@@ -92,12 +92,13 @@ SETTINGS = ("start", "max_rounds", "structure", "boarding_skill", "missile_range
  G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP, G_BURN, G_CLEAR, G_PAST, G_SUITE,
  G_GAMBLE, G_FIGHT_ON, G_CALLED, G_BLOW_UP, G_BREAK, G_NITRO_PULL, G_BURN_PULL,
  G_LINE, G_LINE_EVERY, G_LINE_MIN, G_TRACK, G_TRACK_EVERY, G_TRACK_MAX, G_CLOSING, G_SCREEN, G_GIVE_UP) = range(len(SETTINGS))
-DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 50, 50, 4000, 2, 1, 11, 5, 8,
+DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 3, 50, 4000, 2, 1, 11, 5, 8,
                              1, 0, -6, 0, 1, 2, 4,
                              0, 1, 1, 0, 1, 12, 0, 4, 0], np.int64)
 # gambling lets captains take System Failure rolls. fight_on keeps a ship going after 16 or more disruption from one hit, with a
 # chance that 8 of it cannot be repaired. It is then out once its disruption reaches this number in all. blow_up makes firing captains
 # destroy a ship at 0 or less on the System Failure table, where they otherwise wreck its engines. boarding_skill is the bonus of the boarders who work on security and the computer.
+# decoy_odds: a shot that would hit, or a missile, takes the decoy instead on a 1d6 roll of this or less
 # break_free lets a grappled ship try to pull loose, and nitro_pull and burn_pull are what nitro and a Hard Burn add to that
 # Converging courses, off at 0: from round line_from the Position Line loses an end space every line_every rounds, from alternate ends, until it is
 # line_min ticks long, and ships on a lost space move in with it. It has no ends while anyone is trying to get away, or in a fight with a station.
@@ -154,7 +155,7 @@ EVENTS = {
     "overrun": "ship target dice range",
     "flare": "ship slot dice bonus dis eased margin need left jam",
     "softkill": "ship slot dice bonus dis eased margin need jam",
-    "decoyed": "ship shooter gun gone",
+    "decoyed": "ship shooter gun gone die",
     "resist": "ship target gun effect intensity value dice mod skill margin level struck dis state",
     "held": "ship by gun level lost",
     "release": "ship gun",
@@ -567,7 +568,7 @@ def fight(seed, S, W, plans, G, out, log):
                         note_damage(log, ln, rnd, ms[k, 6], t, -1, ms[k, 7], 0, 0, 0, 0, tr, d)
                     hurt(t, ms[k, 6], d, ms[k, 7], False, rnd, S, W, G, field, bp, dp_lost, dis, state, hx, mfx, first_dis, out, log, ln, tr)
                 continue
-            if ew[t, X_DECOY] > 0 and np.random.randint(0, 100) < G[G_DECOY]:
+            if ew[t, X_DECOY] > 0 and np.random.randint(1, 7) <= G[G_DECOY]:
                 ew[t, X_DECOY] = 0             # it takes the decoy instead
                 if rec:
                     note_missile(log, ln, rnd, k, t, ms, M_FOOLED, G[G_MOFF], dfn[t])
@@ -772,8 +773,8 @@ def fight(seed, S, W, plans, G, out, log):
         for i in range(ns):                   # every operator has rolled, so now the jammers bite
             if state[i]: continue
             jam = 0
-            for j in range(ns):
-                if state[j] == 0 and S[j, SIDE] != S[i, SIDE]: jam = max(jam, ew[j, X_JAMS])
+            for j in range(ns):                   # a level 3 operator works through any jammer
+                if state[j] == 0 and S[j, SIDE] != S[i, SIDE] and S[i, SENS_LV] < 3: jam = max(jam, ew[j, X_JAMS])
             ew[i, X_JAMMED] = jam; ease = eased(-dis[i] - fx[i, F_VIRUS] - 2 * fx[i, F_BLIND] - jam, S[i, SENS_LV])
             m = sensing[i, 0] + S[i, SENS] + ease + sensing[i, 1] - 10; ew[i, X_SENS] = m; jobs = sensing[i, 2]
             ew[i, X_SUITE] = m if jobs & J_SUITE else -99
@@ -1122,8 +1123,7 @@ def fight(seed, S, W, plans, G, out, log):
                     if aim: rea -= (0, 3, 5, 8)[aim]; aimed = True
                     rea -= 5; shots += 1; out[i, O_SHOT] += 1; claimed[i, t] = W[w, W_BAT] + 1
                     used(w, rnd, W, ready_at, ammo)
-                    fooled = ew[t, X_DECOY] > 0 and ew[i, X_SENS] < ew[t, X_DECOY] - 1 and np.random.randint(0, 100) < G[G_DECOY]
-                    dodging = dodges[t] > 0 and mod + aim >= -2 and not fooled
+                    dodging = dodges[t] > 0 and mod + aim >= -2
                     if S[t, SOLO] and not fired[t] and plans[S[t, GROUP], sit[t], P_SOLO] == FIRE_FIRST: dodging = False
                     if effect == R_TARGETING or effect == R_SYSTEMS: dodging = False      # nobody dodges a signal
                     use = min(10, charge[i]) if W[w, W_ENERGY] and effect == 0 else 0; charge[i] -= use      # the grid feeds one shot at a time
@@ -1133,11 +1133,11 @@ def fight(seed, S, W, plans, G, out, log):
                         L = note(log, ln, rnd, EV_SHOT)
                         L[2] = i; L[3] = t; L[4] = w; L[5] = tr[0]; L[6] = W[w, W_GUN]; L[7] = W[w, W_BONUS]; L[8] = off[i]; L[9] = dfn[t]
                         L[10] = tr[1]; L[11] = tr[2]; L[12] = dis[i] + fx[i, F_VIRUS]; L[13] = tr[3]; L[14] = tr[4]; L[15] = aim; L[16] = die; L[17] = m; L[18] = extra; L[19] = tr[5]; L[20] = tr[6]; L[21] = tr[7]; L[22] = use; L[23] = G[G_CALLED] if part else 0; L[24] = G[G_CLOSING]
-                    if fooled:                             # the shot goes at the decoy, and a hit destroys it
-                        if m >= 0: ew[t, X_DECOY] = 0
+                    if m >= 0 and ew[t, X_DECOY] > 0 and ew[i, X_SENS] < ew[t, X_DECOY] - 1:      # 1d6 before any dodge: the hit may destroy the decoy instead
+                        die = np.random.randint(1, 7); fooled = die <= G[G_DECOY]
                         if rec:
-                            L = note(log, ln, rnd, EV_DECOYED); L[2] = t; L[3] = i; L[4] = w; L[5] = m >= 0
-                        m = -1
+                            L = note(log, ln, rnd, EV_DECOYED); L[2] = t; L[3] = i; L[4] = w; L[5] = fooled; L[6] = die
+                        if fooled: ew[t, X_DECOY] = 0; m = -1; dodging = False
                     if dodging:
                         dodges[t] -= 1
                         die = roll(); ease = eased(-dis[t] - fx[t, F_VIRUS], S[t, PILOT_LV])
