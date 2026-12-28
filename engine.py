@@ -42,7 +42,7 @@ MOUNT = ("ship", "damage", "pen", "rof", "km", "bonus", "cooldown", "battery", "
          "init", "rea", "gun", "gun_lv", "ammo", "effect", "intensity", "reach",
          "pd", "strip", "salvo", "speed", "mpen", "heavy")
 # ammo is how many times a gun can fire in one battle; 0 means no limit. reach is the longest shot in km; 0 means no limit.
-# damage of a launcher is the size of its missiles, as a percentage of a Pinnace's
+# damage of a launcher is the size of its missiles, as a percentage of a Pinnace's, and its intensity that of its parasites, 0 for the usual one
 # pd is the bonus of a point defense turret against missiles. It shoots at nothing else, and spends 3 REA a shot instead of 5.
 # strip is how much more a hit takes off the power field, as a percentage of what the field absorbed.
 # A launcher with a salvo carries its own missiles and fires that many at once. Its damage is then the damage of each, its ammo and
@@ -1069,12 +1069,12 @@ def fight(seed, S, W, plans, G, out, log):
                             slot = k
                             ms[k, 0] = t; ms[k, 1] = d; ms[k, 9] = W[w, W_DMG]; ms[k, 10] = G[G_MSPEED]; ms[k, 11] = G[G_MPEN]
                             ms[k, 2] = (G[G_MDMG] if big else G[G_RDMG]) * ms[k, 9] // 100; ms[k, 7] = (G[G_MBLAST] if big else G[G_RBLAST]) * ms[k, 9] // 100
-                            ms[k, 3] = G[G_MFUEL]; ms[k, 4] = 0; ms[k, 6] = i; ms[k, 8] = G[G_PARASITE] if para else 0; slots[0] = max(slots[0], k + 1)
+                            ms[k, 3] = G[G_MFUEL]; ms[k, 4] = 0; ms[k, 6] = i; ms[k, 8] = (W[w, W_INT] or G[G_PARASITE]) if para else 0; slots[0] = max(slots[0], k + 1)
                             break
                     out[i, O_LAUNCH] += 1
                     if rec:
                         L = note(log, ln, rnd, EV_LAUNCH)
-                        L[2] = i; L[3] = t; L[4] = w; L[5] = G[G_PARASITE] if para else (G[G_MDMG] if big else G[G_RDMG]) * W[w, W_DMG] // 100; L[6] = slot; L[7] = d; L[8] = ammo_m[i] + ammo_r[i] + ammo_p[i]; L[9] = para
+                        L[2] = i; L[3] = t; L[4] = w; L[5] = (W[w, W_INT] or G[G_PARASITE]) if para else (G[G_MDMG] if big else G[G_RDMG]) * W[w, W_DMG] // 100; L[6] = slot; L[7] = d; L[8] = ammo_m[i] + ammo_r[i] + ammo_p[i]; L[9] = para
                     continue
                 solo = S[i, SOLO] > 0                      # a pilot flying alone has one pool of REA for shots and dodges
                 rea = dodges[i] * 5 if solo else W[w, W_REA]; shots = 0; aimed = False
