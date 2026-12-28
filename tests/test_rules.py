@@ -302,11 +302,12 @@ def test_level_3_operators_ignore_jammers():
         assert {e["jam"] for e in rows} == ({0, 6} if jams else {0})
 
 
-def test_decoy_draws_half_the_shots_until_hit():
+def test_decoy_takes_half_the_hits_on_a_die_roll():
     S = with_(DUEL, dp=10**8); S[0, E.DECOYS] = 99; S[0, E.SENS] = 20; G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 20      # nobody is hurt, and the decoys always work
     p = watching(E.J_DECOY); shots = [e for _, _, e in events(S, GUNS, p, "shot", G=G) if e["target"] == 0]; fooled = [e for _, _, e in events(S, GUNS, p, "decoyed", G=G)]
     assert {e["ship"] for e in fooled} == {0} and any(e["gone"] for e in fooled) and any(not e["gone"] for e in fooled)
-    assert .2 < len(fooled) / len(shots) < .5                       # less than half, as a hit leaves the ship bare until the next round
+    assert all(e["gone"] == (e["die"] <= 3) for e in fooled) and {e["die"] for e in fooled} == set(range(1, 7))
+    assert .4 < sum(e["gone"] for e in fooled) / len(fooled) < .6 and len(fooled) <= sum(e["margin"] >= 0 for e in shots)      # only hits need the roll
     out = E.simulate(60, 0, S, GUNS, p[None], G)[2]; launched = [e for _, _, e in events(S, GUNS, p, "sensors", G=G) if e["jobs"] & E.J_DECOY]
     assert out[0, E.O_DECOY] == len(launched) > 60
 

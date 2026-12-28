@@ -52,7 +52,7 @@ A sensor operator makes one roll a round, and each job costs REA. Running the Se
 
 - **ECM on a missile:** the roll takes -4 and must be made by the missile's targeting score, 4.
 - **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level. An operator of level 3 or higher is not affected.
-- **Decoy:** half of the shots and missiles go for it until a hit destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
+- **Decoy:** when a shot hits the ship, or a missile is about to, roll 1d6 before any dodge. On 1 to 3 it hits the decoy instead and destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
 - **Stealth hull:** from 1 tick or more, an enemy whose sensor roll is not made by 4 takes -3 to hit and cannot launch missiles. A Hard Burn gives the ship away.
 
 A jammer is worth nothing against a ship without electronics, so the checks try each device against the kind of enemy it is meant for, next to the same fight without it. `--only Electronics` runs them.
