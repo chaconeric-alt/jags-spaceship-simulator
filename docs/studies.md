@@ -6,6 +6,8 @@ Each captain has a set of orders: the range to hold, whether to favor offense or
 The two sides take turns improving their orders against each other until neither gains by switching. When no single plan is best, a captain mixes several, and the results show how often to use each. "Unsettled" is how much a better plan might still add. This is the best the search found, not proof that no cleverer play exists. Treat differences under about 2 points as noise.
 
 ## Prices
+
+With prices by class, the target is $95 a point of win chance on a Pinnace, times 0.5 for light craft and 2, 4, 20, 50 and 100 for the classes above. The rest of this section is about the old spreadsheet, which has flat prices.
 Each version of a ship fights the stock version. The **suggested price** charges $1,200 for each 10 points of win chance, which is 10% of a $12,000 Pinnace for 10% more wins. "Keep" means the price it has now is within 15% or $300 of that. Past 40 points the ship wins nearly every fight, so the price is a minimum. "Wait" marks nitro: it is used up in a fight, so it needs a price from what a chase earns, not from an even duel. "Not worth it" means no price would make the change pay.
 
 These prices come from even duels. Gear that helps a chase or an escape, such as nitro, a flywheel or an extra point of Move, shows its worth in the escape and pirate chase checks instead. Use `--crew` to pick the crew on both ships.
@@ -27,14 +29,14 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - A ship escapes after 3 rounds at 11 or more ticks from every enemy.
 - The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
 
-## Draft rules: converging courses, hardpoint sizes and missile packs
+## Hardpoints, batteries and pace
 
-These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off. Several ships should win about 60% of fights against one ship that cost the same in all.
+These came with the new numbers in `Ships and Battle Setup.xlsx`. A spreadsheet from before them, such as the one in `docs/rebalance`, leaves them off or unused. Several ships should win about 60% of fights against one ship that cost the same in all.
 
 - **Converging courses:** tried and not adopted. When switched on for a test, from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
-- **Starting closer:** the draft starts ships 6 ticks apart, where the book has 10 under most conditions.
-- **Disruption adds up:** in the draft a ship is out once its disruption reaches 16 in all, less what its engineer has repaired. Under the book only one hit of 16 or more does that. Set "A ship is out once its disruption adds up to" on the Rules tab to 0 for the book's rule.
-- **Fleets give up:** a side can give up, and lose, at the end of a round with over half its ships out. Ships on their way out and space stations never do. If both sides give up at once, nobody wins. "Fleets give up from this many ships" on the Rules tab sets the smallest side that gives up, and 0 turns it off. It is off in the draft: set to 3, it made fleet battles longer, about 21.8 rounds against 13.5, and the capital ship won most of them.
+- **Starting closer:** ships start 6 ticks apart, where the book has 10 under most conditions.
+- **Disruption adds up:** a ship is out once its disruption reaches 16 in all, less what its engineer has repaired. Under the book only one hit of 16 or more does that. Set "A ship is out once its disruption adds up to" on the Rules tab to 0 for the book's rule.
+- **Fleets give up:** a side can give up, and lose, at the end of a round with over half its ships out. Ships on their way out and space stations never do. If both sides give up at once, nobody wins. "Fleets give up from this many ships" on the Rules tab sets the smallest side that gives up, and 0 turns it off. It is off: set to 3, it made fleet battles longer, about 21.8 rounds against 13.5, and the capital ship won most of them.
 - **Getting away:** the line has no ends while any ship is trying to escape or has broken off, or in a fight with a space station. Without that no ship could ever get 11 ticks clear.
 - **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes one weapon of its size or smaller, or splits into three guns two sizes down, and two alike can join to carry one a size up, but never a weapon above the hull's own class. A weapon that takes no hardpoint, such as a Knife Laser or a virus, is limited to one of its kind to a ship.
 - **Missile packs and torpedo tubes** carry their own missiles, and everything in a pack is launched on one lock-on roll. Each missile is then shot down or evaded by itself.
@@ -43,11 +45,9 @@ These are proposals under test, not part of the rulebook. All of them are off or
 - **Extra hardpoints:** two in all, of the hull's own size or up to three sizes smaller. A smaller one costs 65% of the full-size price on a Pinnace and 50% on a Sloop or Clipper. From a Galleon up it is 25% for any smaller size. A second costs half as much again.
 - **Point defense turrets** shoot only at missiles, for 3 REA a shot, and take no hardpoint. They draw no dodges and no captain's bonus.
 - **Missile screens** make one try at each missile as it closes in, up to a limit each round, without a gunner.
-- **Ion casters** in the draft take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
+- **Ion casters** take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
 - **Armor by class:** from the Pinnace up, armor grows with a hull's DP to the power 0.3, so ten times the DP gives about twice the armor.
 - **Viruses, EMP, tractor beams and harpoons** come in every class. Their Intensity goes up with the DP of the class's main hull.
-
-The ship designer cannot price the draft's upgrades, which cost more on a bigger hull.
 
 ## Electronic warfare
 
@@ -90,11 +90,11 @@ A grappled ship can break free, by the core rules' Break Grapple. The grapple ha
 
  A ship with the goal "board" does not blow up its prize.
 
-## Weapon classes
+## Weapon classes in the old spreadsheet
 
 Weapons and hulls each have a class: Pinnace, Sloop, Clipper, Galleon, Cruiser or Behemoth. A ship can mount weapons of its own class or smaller. The Weapon Classes tab gives each class its damage, hardpoints and price against a Pinnace weapon, and the Weapons tab works out the larger weapons from those numbers. Range, shots a round and to-hit bonus never change. Damage was set so that a ship's standard guns take as many hits to wreck an equal ship as a Pinnace's do. Viruses, EMP cannons, tractor beams and harpoons act on the whole ship, so their Intensity follows the ship's DP. A torpedo tube fires a bigger missile, and the size comes from the class's Torpedo.
 
-Test them with `python simulate.py checks "Ships and Battle Setup.xlsx" --only "Weapon classes"`, and price a class's weapons with `python simulate.py price "Ships and Battle Setup.xlsx" --ship "Gun Clipper"`. The price target grows with the price of the ship. Armor, shields and engine upgrades cost and do the same on every hull, so they are worth much less on a big ship.
+Test them with `python simulate.py checks "docs/rebalance/Ships and Battle Setup, old rules.xlsx" --only "Weapon classes"`, and price a class's weapons with `python simulate.py price "docs/rebalance/Ships and Battle Setup, old rules.xlsx" --ship "Gun Clipper"`. The price target grows with the price of the ship. Armor, shields and engine upgrades cost and do the same on every hull, so they are worth much less on a big ship.
 
 For the same money, small ships beat one bigger ship up to the Clipper (4 Pinnaces beat a Gun Clipper 98% of the time). From the Galleon up it turns around: 5 Gun Clippers beat a Gun Galleon 14% of the time, and 5 Gun Galleons beat a Gun Behemoth 2%.
 

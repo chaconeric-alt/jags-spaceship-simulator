@@ -11,7 +11,7 @@ Results are added to .csv files in the results folder, in the same columns as th
 """
 import argparse, csv, datetime, os, time
 import numpy as np
-import engine as E, sheets, story, tactics as T
+import design as D, engine as E, sheets, story, tactics as T
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BATTLES = ["Battle ID", "Run at", "Battle name", "Side A", "Side B", "Side A price", "Side B price", "Fights",
@@ -152,6 +152,7 @@ def suggest(price, old, qty, pts, per=PER_POINT):
 
 def candidates(book, base):
     """(what changes, price asked, price already in the stock ship, how many, sheet columns to change)"""
+    if book.by_class: yield from upgrades(book, base); return
     s = book.ships[base]; stock = s["Weapon 1"]; qty = sheets.num(s["Qty"], 1)
     old = sheets.num(book.weapons[stock]["Price"]); size = book.size(book.weapons[stock])
     for w, r in book.weapons.items():
@@ -190,6 +191,29 @@ def candidates(book, base):
         for k in (1, 2, 4): yield f"Flare Canister and {k} decoy{'s' if k > 1 else ''}", g["Flare Canister"] + k * g["Decoy"], 0, 1, {"Decoys carried": k}
 
 
+def upgrades(book, base):
+    """The same for a sheet with prices by class: every weapon of the ship's main size in its largest hardpoint and in all of them, and each upgrade of its class."""
+    d = D.from_ship(book, base); was = D.row(book, d); o = D.options(book, d["hull"]); size = book.size(book.weapons[d["guns"][0]["weapon"]])
+    def go(what, **new):
+        s = D.row(book, {**d, **new}); return what, s["Total price"] - was["Total price"], 0, 1, {c: v for c, v in s.items() if v != was.get(c) and c not in ("Ship", "Notes")}
+    for w, r in book.weapons.items():
+        if r["Kind"] == "Ammo" or book.size(r) != size or w == d["guns"][0]["weapon"] or sheets.num(r.get("Guns per hardpoint")) > 1 or w.startswith(("Spinal", "Missile Tube")): continue
+        gun = lambda g: {**g, "weapon": w}; lance = dict(lance=True) if sheets.LANCE in w else {}
+        if not sheets.num(r.get("Hardpoints"), 1): yield go(w, guns=d["guns"] + [gun(d["guns"][0])]); continue
+        yield go(f"1x {w}", guns=[gun(d["guns"][0])] + d["guns"][1:], **lance)
+        every = [gun(g) if g["weapon"] == d["guns"][0]["weapon"] else g for g in d["guns"]]
+        if every[1:] != d["guns"][1:]: yield go(f"{sum(g['weapon'] == w for g in every)}x {w}", guns=every, **lance)
+    for f in D.LEVELS:
+        for k in range(1, D.levels(book, d["hull"], f) + 1): yield go(D.TITLE[f].format(D.ARMORS[k] if f == "armor" else k), **{f: k})
+    for f, x in o["gear"].items():
+        if f == "recharge": yield go("Power field 1 with recharge", shield=1, recharge=True)
+        elif f == "canister":
+            for k in (1, 2, 4): yield go(f"Flare Canister and {k} decoy{'s' if k > 1 else ''}", canister=True, decoys=k)
+        else: yield go(x["name"], **{f: True})
+    for k in (1, 2, 4): yield go(f"Nitro, {k} charge{'s' if k > 1 else ''}", nitro=k)
+    yield go(f"Extra hardpoint with {d['guns'][0]['weapon']}", extra=[1, 0, 0, 0], guns=d["guns"] + [d["guns"][0]])
+
+
 PRICE = ["Ship", "Crew", "Component", "Price now (each)", "Win chance", "Change (points)", "Suggested price (each)", "Advice", "Extra cost %", "Against the guideline", "Wins %", "Losses %", "No result %",
          "Its captain", "Opponent's captain", "Unsettled (points)"]
 
@@ -200,7 +224,8 @@ def price(book, args):
     rows = []; path = None
     todo = [("Stock ship", 0, 0, 1, {})] + list(candidates(book, base))
     per = PER_POINT          # a bigger class pays in proportion to the price of a ship with its basic guns
-    if book.size(book.weapons[book.ships[base]["Weapon 1"]]): 
+    if book.by_class: per = D.RATE[book.size(book.hulls[book.ships[base]["Hull"]]) + 1]
+    elif book.size(book.weapons[book.ships[base]["Weapon 1"]]):
         s = book.ships[base]; per *= (sheets.num(s["Total price"]) if s["Hull $"] else 6 * sheets.num(s["Weapons $"])) / 12000      # where the book gives a hull no price, basic guns are a sixth of the ship, as on a Pinnace
     if args.only: todo = [t for t in todo if args.only.lower() in t[0].lower()]
     print(f"Each version of {base} fights the stock version, both flown as well as the simulator can.")
@@ -446,8 +471,9 @@ if __name__ == "__main__":
     ap.add_argument("job", choices=("battle", "watch", "price", "rivals", "checks")); ap.add_argument("spreadsheet")
     ap.add_argument("--fights", type=int, help="fights to run, instead of the number on the sheet")
     ap.add_argument("--seed", type=int); ap.add_argument("--fixed", action="store_true", help="captains keep one plan all fight")
-    ap.add_argument("--ship", default="The Last Minute", help="ship to use for price, rivals and checks")
+    ap.add_argument("--ship", help="ship to use for price, rivals and checks; a Pinnace if left out")
     ap.add_argument("--crew", default="Standard", help="crew on both ships when pricing")
     ap.add_argument("--only", help="run only the price or check with this in its name")
-    a = ap.parse_args()
-    {"battle": battle, "watch": watch, "price": price, "rivals": rivals, "checks": checks}[a.job](sheets.Book(a.spreadsheet), a)
+    a = ap.parse_args(); b = sheets.Book(a.spreadsheet); a.ship = a.ship or ("Stock Pinnace" if b.by_class else "The Last Minute")
+    if a.job == "checks" and b.by_class: raise SystemExit('The checks use ships and weapons of the old rules. Run them on "docs/rebalance/Ships and Battle Setup, old rules.xlsx".')
+    {"battle": battle, "watch": watch, "price": price, "rivals": rivals, "checks": checks}[a.job](b, a)

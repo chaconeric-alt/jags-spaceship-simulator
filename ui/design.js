@@ -1,11 +1,12 @@
 "use strict";
 /* The ship designer. The program works out every statistic and price; this only draws them and sends changes. */
 const Designer = (() => {
-  let d = null, view = null, replaces = null, base = null, tab = "Weaponry", turn = 0, test = null, against = "@base", fights = 10000, crew = null, shownSize = null;
+  let d = null, view = null, replaces = null, base = null, tab = "Weaponry", turn = 0, test = null, against = "@base", fights = 10000, shownSize = null, shownKind = "standard", addTo = 1;
   const TABS = ["Hull", "Weaponry", "Armor", "Engines", "Equipment"];
   const money = n => (n < 0 ? "−$" : "$") + fmt(Math.abs(n)), extra = n => n ? (n < 0 ? "−$" : "+$") + fmt(Math.abs(n)) : "no cost";
   const more = n => n ? `$${fmt(Math.abs(n))} ${n > 0 ? "more" : "less"}` : "the same";
   const hullOf = () => data.parts.hulls.find(x => x.name === d.hull), weaponOf = n => data.parts.weapons.find(w => w.name === n);
+  const letter = size => data.parts.letters[size + 1], many = () => view.options.batteries > 1, group = (w, b) => d.guns.filter(g => g.weapon === w && g.battery === b).length;
 
   async function work(ask) {
     const mine = ++turn, good = view && view.design;
@@ -22,8 +23,7 @@ const Designer = (() => {
     draw(); screen("design");
   });
   const fresh = guard(async hull => {
-    const p = data.parts; view = null; test = null; replaces = null; base = null;
-    await work({ design: { hull, armor: p.armors[0].name, shield: p.shields[0].name, guns: [], name: "" } }); draw();
+    view = null; test = null; replaces = null; base = null; await work({ design: { hull, guns: [], name: "" } }); draw();
   });
   async function refresh() {                         /* after the list changes */
     if (!view) return; if (replaces && !shipOf(replaces)) replaces = null; if (base && !shipOf(base)) base = null;
@@ -31,51 +31,46 @@ const Designer = (() => {
   }
 
   /* ---- the outline ---- */
-  function slots() {                                 /* which weapon sits on which hardpoint */
-    const h0 = hullOf().hardpoints, points = [...Array(h0).fill(0).map(() => ({ kind: "hull" })), ...Array(d.extra0).fill(0).map(() => ({ kind: "extra0" })), ...Array(d.extra1).fill(0).map(() => ({ kind: "extra1" }))], more = [];
-    d.guns.map((g, i) => ({ ...g, i })).sort((x, y) => (y.battery > 0) - (x.battery > 0)).forEach(g => {
-      const need = weaponOf(g.weapon).points; if (!need) { more.push({ kind: "free", gun: g }); return; }
-      for (let k = 0; k < need; k++) {
-        const order = g.battery ? ["extra1", "hull", "extra0"] : ["hull", "extra0"]; let at = null;
-        for (const o of order) if (!at) at = points.find(p => p.kind === o && !p.gun);
-        if (at) { at.gun = g; at.also = k > 0; } else more.push({ kind: "over", gun: g, also: k > 0 });
-      }
-    });
-    return [...points, ...more];
-  }
   function shape(hull) {                             /* seen from above, nose to the right */
     const big = Math.log10(hull.tons), L = Math.min(400, 170 + 62 * big), x = 390 - L / 2, X = 390 + L / 2, m = 215, p = (...a) => a.map(([q, y], i) => `${i ? "L" : "M"}${x + q * L} ${m + y}`).join("") + "Z";
     const both = (...a) => p(...a, ...a.filter(([, y]) => y).reverse().map(([q, y]) => [q, -y]));
-    if (hull.mounts) return { x, X, w: 62, path: both([0, -38], [.12, -60], [.4, -46], [.62, -40], [.8, -20], [1, 0]), mid: .42 };
     if (hull.cargo / hull.tons >= .54) return { x, X, w: 58, path: both([0, -34], [.06, -58], [.7, -58], [.74, -34], [.9, -30], [1, -12]), mid: .38, holds: true };
     if (hull.tons <= 30) return { x, X, w: 64, path: both([0, -20], [.02, -64], [.22, -62], [.45, -26], [.78, -17], [1, 0]), mid: .4 };
     return { x, X, w: 50, path: both([0, -28], [.08, -48], [.3, -50], [.62, -40], [.86, -26], [1, -8]), mid: .42 };
   }
   function outline() {
-    const hull = hullOf(), s = view.ship, f = shape(hull), all = slots(), g = svg("svg", { viewBox: "0 0 780 430", role: "group", "aria-label": `Outline of the ship: ${hull.name}` });
+    const hull = hullOf(), s = view.ship, f = shape(hull), rooms = view.mounts, g = svg("svg", { viewBox: "0 0 780 430", role: "group", "aria-label": `Outline of the ship: ${hull.name}` });
     const text = (x, y, t, o = {}) => { const e = svg("text", { x, y, ...o }); e.textContent = t; return e; };
-    const part = (name, label, ...kids) => { const e = svg("g", { class: "part" + (tab === name ? " on" : ""), role: "button", tabindex: 0, "aria-label": label }, ...kids), go = () => { tab = name; draw(); $("#design .tabs [aria-selected=true]").focus({ preventScroll: true }); }; e.addEventListener("click", go); e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }); return e; };
+    const part = (name, label, ...kids) => aim(null, name, label, ...kids), aim = (first, name, label, ...kids) => { const e = svg("g", { class: "part" + (tab === name ? " on" : ""), role: "button", tabindex: 0, "aria-label": label }, ...kids), go = () => { if (first) first(); tab = name; draw(); $("#design .tabs [aria-selected=true]").focus({ preventScroll: true }); }; e.addEventListener("click", go); e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); go(); } }); return e; };
     const callout = (name, x, y, end, title, ...rows) => part(name, `${title}: ${rows.join(", ")}`, svg("rect", { x: end ? x - 128 : x, y: y - 20, width: 128, height: 30 + 19 * rows.length, class: "pad" }), text(end ? x - 10 : x + 10, y, title, { class: "title", "text-anchor": end ? "end" : "start" }), ...rows.map((r, i) => text(end ? x - 10 : x + 10, y + 20 + 19 * i, r, { class: "val", "text-anchor": end ? "end" : "start" })));
-    const armor = data.parts.armors.findIndex(a => a.name === d.armor), ring = svg("ellipse", { cx: 390, cy: 215, rx: (f.X - f.x) / 2 + 26, ry: f.w + 24, class: "ring" + (s.field ? " lit" : "") });
-    if (s.field) ring.setAttribute("stroke-width", 1.5 + s.field / 500);
+    const armor = d.armor, ring = svg("ellipse", { cx: 390, cy: 215, rx: (f.X - f.x) / 2 + 26, ry: f.w + 24, class: "ring" + (s.field ? " lit" : "") });
+    if (s.field) ring.setAttribute("stroke-width", 1.5 + d.shield);
     const L = f.X - f.x, burn = [-1, 1].map(k => svg("path", { d: `M${f.x + 2} ${215 + k * 15 - 9}h-15v18h15z`, class: "engine" }));
-    g.append(part("Armor", `Shield ${d.shield}`, ring), ...burn, part("Hull", `Hull: ${hull.name}`, svg("path", { d: f.path, class: "body", "stroke-width": 1.5 + 2 * armor }),
+    g.append(part("Armor", `Power field ${d.shield}`, ring), ...burn, part("Hull", `Hull: ${hull.name}`, svg("path", { d: f.path, class: "body", "stroke-width": 1.5 + 2 * armor }),
       ...(f.holds ? [.18, .32, .46, .6].map(q => svg("path", { d: `M${f.x + q * L} 165v100`, class: "seam" })) : []), text(f.x + f.mid * L, 210, hull.name, { "text-anchor": "middle", class: "title" }), text(f.x + f.mid * L, 230, `${fmt(s.dp)} DP`, { "text-anchor": "middle", class: "val" })));
-    const labels = [], up = k => d[k] ? ` (${signed(d[k])})` : "";
-    labels.push(callout("Engines", 4, 180, false, "Engines", `Move ${s.move}${up("move")}`, `Offense ${s.off}${up("off")}`, `Defense ${s.dfn}${up("dfn")}`),
-      callout("Armor", 776, 158, true, "Shield", s.field ? `${d.shield}` : "None", s.field ? `${fmt(s.field)} power field` : ""), callout("Armor", 776, 254, true, "Armor", `${d.armor}`, `DR ${s.dr}, PEN ${s.pen}`));
-    const fitted = s.gear.length; labels.push(callout("Equipment", 4, 306, false, "Equipment", fitted ? `${fitted} fitted` : "None fitted"));
-    const used = d.guns.reduce((a, q) => a + weaponOf(q.weapon).points, 0), have = hull.hardpoints + d.extra0 + d.extra1; labels.push(callout("Weaponry", 4, 40, false, "Weaponry", `${used} of ${have} hardpoints`));
-    const half = Math.ceil(all.length / 2), tight = half > 5, gap = 636 / half, w = Math.min(124, gap - 8);
-    all.forEach((q, i) => {
-      const top = i % 2 === 0, k = i >> 1, row = top ? half : all.length - half, cx = 460 + (k - (row - 1) / 2) * gap, y = top ? 28 : 402, n = q.gun ? q.also ? "and this one" : q.gun.weapon : q.kind === "hull" ? "Empty" : "Empty extra";
-      const hx = Math.max(f.x + 24, Math.min(f.x + .72 * L, 390 + (cx - 460) * L / 760)), label = `${q.kind === "over" ? "No hardpoint left for" : q.kind === "free" ? "Needs no hardpoint:" : "Hardpoint:"} ${n}${q.gun && q.gun.battery ? `, battery ${q.gun.battery}` : ""}`;
-      const c = "slot " + q.kind + (q.gun ? " full" : "") + (q.gun && q.gun.battery || q.kind === "extra1" ? " second" : ""), e = part("Weaponry", label + (q.gun ? "" : ". Add a weapon"));
-      e.setAttribute("class", c); e.append(svg("title")); e.firstChild.textContent = label;
-      if (tight) e.append(svg("path", { d: `M${cx} ${y}L${hx} ${215 + (top ? -1 : 1) * 38}`, class: "lead" }), svg("circle", { cx, cy: y, r: Math.min(11, gap / 2 - 1) }), text(cx, y + 4, q.gun ? "" : "+", { "text-anchor": "middle" }));
-      else e.append(svg("path", { d: `M${cx} ${y + (top ? 18 : -18)}L${hx} ${215 + (top ? -1 : 1) * 38}`, class: "lead" }), svg("circle", { cx: hx, cy: 215 + (top ? -1 : 1) * 38, r: 4.5, class: "point" }), svg("rect", { x: cx - w / 2, y: y - 18, width: w, height: 36, rx: 4 }),
-        text(cx, y + (q.gun && (q.gun.battery || q.kind === "over") ? -2 : 4), q.gun ? n.replace("Lureax ", "").replace(" (prototype)", "").replace(new RegExp(`^(${data.parts.classes.join("|")}) `), "") : "+ " + (w < 100 ? "Add" : "Add weapon"), { "text-anchor": "middle", ...(w < 118 ? { textLength: Math.min(w - 8, 7 * n.length), lengthAdjust: "spacingAndGlyphs" } : {}) }), ...(q.kind === "over" ? [text(cx, y + 12, "no hardpoint", { "text-anchor": "middle", class: "small" })] : q.gun && q.gun.battery ? [text(cx, y + 12, `battery ${q.gun.battery}`, { "text-anchor": "middle", class: "small" })] : []));
-      g.append(e);
+    const labels = [], stats = view.options, count = f => d.guns.filter(q => f(weaponOf(q.weapon))).length, points = rooms.flatMap(b => b.points), turrets = count(w => w.turret), free = count(w => !w.points && !w.turret);
+    labels.push(callout("Engines", 4, 180, false, "Engines", `Move ${s.move}`, `Offense ${s.off}`, `Defense ${s.dfn}`, ...(s.engine ? [`${s.engine} free SP${s.engine > 1 ? "s" : ""}`] : [])),
+      callout("Armor", 776, 158, true, "Power field", s.field ? `Level ${d.shield}` : "None", s.field ? `${fmt(s.field)} points` : ""), callout("Armor", 776, 254, true, "Armor", `${s.armor}`, `DR ${s.dr}, PEN ${s.pen}`));
+    const fitted = s.gear.length; labels.push(callout("Equipment", 4, 312, false, "Equipment", fitted ? `${fitted} fitted` : "None fitted"));
+    labels.push(callout("Weaponry", 4, 40, false, "Weaponry", `${points.filter(q => q.weapon).length} of ${points.length} hardpoints`, ...(turrets ? [`${turrets} of ${stats.turrets} turrets`] : []), ...(free ? [`${free} need${free > 1 ? "" : "s"} none`] : [])));
+    const lead = (cx, y, top) => { const hx = Math.max(f.x + 24, Math.min(f.x + .72 * L, 390 + (cx - 460) * L / 760)); return [hx, svg("path", { d: `M${cx} ${y}L${hx} ${215 + (top ? -1 : 1) * 38}`, class: "lead" })]; };
+    const slot = (q, b, ...kids) => {
+      const label = (q.over ? `No hardpoint left for ${q.weapon}` : `Size ${q.size} hardpoint${q.extra ? ", extra" : ""}: ${q.weapon ? `${q.n > 1 ? q.n + "x " : ""}${q.weapon}${q.joined ? ", on joined hardpoints" : ""}` : "empty"}`) + (many() ? `, battery ${b}` : "") + (q.weapon ? "" : ". Add a weapon");
+      const e = aim(q.weapon ? null : () => { shownSize = data.parts.letters.indexOf(q.size) - 1; addTo = b; if (shownKind === "split") shownKind = "standard"; }, "Weaponry", label); e.setAttribute("class", "slot" + (q.over ? " over" : "") + (q.extra ? " extra" : "") + (q.weapon ? " full" : "") + (b > 1 ? " second" : "")); e.append(svg("title"), ...kids); e.firstChild.textContent = label; g.append(e);
+    };
+    const short = n => n.replace(" (military)", " mil.").replace(" (split)", ""), all = b => [...b.points, ...b.over.map(q => ({ ...q, over: true }))];
+    if (!many()) {                                   /* a box for each hardpoint, with its weapon's name */
+      const list = all(rooms[0]), half = Math.ceil(list.length / 2), gap = 636 / half, w = Math.min(136, gap - 8);
+      list.forEach((q, i) => {
+        const top = i % 2 === 0, row = top ? half : list.length - half, cx = 460 + ((i >> 1) - (row - 1) / 2) * gap, y = top ? 28 : 402, [hx, line] = lead(cx, y + (top ? 18 : -18), top), n = q.weapon ? (q.n > 1 ? `${q.n}x ` : "") + short(q.weapon) : "+ Add";
+        slot(q, 1, line, svg("circle", { cx: hx, cy: 215 + (top ? -1 : 1) * 38, r: 4.5, class: "point" }), svg("rect", { x: cx - w / 2, y: y - 18, width: w, height: 36, rx: 4 }), text(cx, y - 2, n, { "text-anchor": "middle", ...(7 * n.length > w - 8 ? { textLength: w - 8, lengthAdjust: "spacingAndGlyphs" } : {}) }),
+          text(cx, y + 12, q.over ? "no hardpoint" : `size ${q.size}${q.extra ? ", extra" : ""}${q.joined ? ", joined" : ""}`, { "text-anchor": "middle", class: "small" }));
+      });
+    } else rooms.forEach((b, k) => {                 /* a circle for each hardpoint, with its size, and the weapons beside each battery's name */
+      const top = !k, list = all(b), wide = top ? 636 : 312, mid = top ? 460 : k === 1 ? 300 : 620, gap = Math.min(52, wide / list.length), y = top ? 44 : 384;
+      const sum = Object.entries(d.guns.filter(q => q.battery === k + 1 && !weaponOf(q.weapon).turret).reduce((o, q) => ({ ...o, [q.weapon]: (o[q.weapon] || 0) + 1 }), {})).map(([n, c]) => `${c}x ${short(n)}`).join(", ") || "empty", words = `Battery ${k + 1}: ${sum}`, most = Math.floor(wide / 6.6);
+      list.forEach((q, i) => { const cx = mid + (i - (list.length - 1) / 2) * gap; slot(q, k + 1, lead(cx, y, top)[1], svg("circle", { cx, cy: y, r: Math.min(16, gap / 2 - 2) }), text(cx, y + 5, q.over ? "!" : q.size, { "text-anchor": "middle" })); });
+      g.append(text(mid, top ? 18 : 420, words.length > most ? words.slice(0, most - 1) + "…" : words, { "text-anchor": "middle", class: "val" }));
     });
     g.append(...labels);
     return g;
@@ -84,33 +79,50 @@ const Designer = (() => {
   /* ---- the panels ---- */
   const stepper = (label, value, less, more, note, shown) => h("div.stepper", null, h("div", null, h("b", null, label), h("small", null, note)), h("button", { type: "button", disabled: !less, onclick: less || null, "aria-label": `${label} down` }, "−"), h("output", null, shown ?? fmt(value)), h("button", { type: "button", disabled: !more, onclick: more || null, "aria-label": `${label} up` }, "+"));
   const count = (key, label, note, top, step = 1) => h("label.amount", null, h("span", null, h("b", null, label), h("small", null, note)), (() => { const e = h("input", { type: "number", min: key === "other" ? -1000000 : 0, max: top, step, value: d[key], onchange: () => e.value !== "" && e.checkValidity() ? change(x => x[key] = +e.value)() : e.value = d[key] }); return e; })());
-  const tick = (key, label, cost, note, extraWork) => h("label.pickone", null, h("input", { type: "checkbox", checked: d[key], onchange: e => change(x => { x[key] = e.target.checked; extraWork && extraWork(x); })() }), h("span", null, h("b", null, label), note ? h("small", null, note) : null), h("span.cost", null, extra(cost)));
-  const radio = (key, value, label, cost, note) => h("label.pickone", null, h("input", { type: "radio", name: "pick-" + key, checked: d[key] === value, onchange: () => change(x => { x[key] = value; if (key === "hull" && x.hardening) x.bp = Math.round(data.parts.hulls.find(q => q.name === value).dp / 5); })() }), h("span", null, h("b", null, label), h("small", null, note)), h("span.cost", null, cost));
+  const box = (key, label, cost, note) => h("label.pickone", null, h("input", { type: "checkbox", checked: d[key], onchange: e => change(x => x[key] = e.target.checked)() }), h("span", null, h("b", null, label), note ? h("small", null, note) : null), h("span.cost", null, extra(cost)));
+  const tick = (key, note) => { const x = view.options.gear[key]; return x ? box(key, x.name, x.price, note || x.about) : null; };      /* nothing for a hull that cannot have it */
+  const radio = (key, value, label, cost, note) => h("label.pickone", null, h("input", { type: "radio", name: "pick-" + key, checked: d[key] === value, onchange: () => change(x => x[key] = value)() }), h("span", null, h("b", null, label), h("small", null, note)), h("span.cost", null, cost));
+  const each = (key, label, note, top = 999) => count(key, label, `${money(view.options.each[key])} each.${note ? " " + note : ""}`, top);
+  const level = (key, label, note, prices) => stepper(label, d[key], d[key] ? change(x => x[key]--) : null, d[key] < prices.length - 1 ? change(x => x[key]++) : null, `${note}${d[key] ? ` Level ${d[key]} costs ${money(prices[d[key]])}.` : ""}${d[key] < prices.length - 1 ? ` Next level ${extra(prices[d[key] + 1] - prices[d[key]])}.` : ""}`);
+  const does = w => {
+    const reach = w.reach ? `, reaches ${fmt(w.reach)} km` : "", left = w.shots && !w.salvo ? `, ${w.shots} shot${w.shots === 1 ? "" : "s"} a battle` : "", slow = w.recharge ? `, ${w.recharge} round to recharge` : "", place = w.turret || w.points === 1 ? "" : w.points ? `, ${w.points} hardpoints` : ", no hardpoint, one to a ship";
+    if (w.turret) return "Shoots only at missiles and torpedoes, three times a round. Takes no hardpoint.";
+    if (w.salvo) return `${w.salvo > 1 ? `${w.salvo} missiles at once, ${fmt(w.damage)} ${w.type} each` : `One warhead of ${fmt(w.damage)} ${w.type}`}, ${w.shots} launches a battle${reach}${slow}`;
+    if (w.launcher) return "Fires one missile, rocket or parasite a round. Buy those below.";
+    if (w.effect) return `${w.effect[0].toUpperCase() + w.effect.slice(1)}, Intensity ${fmt(w.intensity)}, −1 per ${fmt(w.km)} km${reach}${left}${place}`;
+    return `${fmt(w.damage)} ${w.type}, ${w.rof} shot${w.rof === 1 ? "" : "s"}, −1 per ${fmt(w.km)} km${w.bonus ? `, ${signed(w.bonus)} to hit` : ""}${reach}${slow}${left}${w.strip ? ", double effect on power fields" : ""}${place}`;
+  };
   const panels = {
-    Hull: () => data.parts.hulls.map(x => radio("hull", x.name, x.name, x.price == null ? "no price given" : money(x.price), `${fmt(x.tons)} tons, ${fmt(x.dp)} DP, ${x.hardpoints} hardpoints, Move ${x.move}, Offense ${x.off}, Defense ${x.dfn}, cargo ${fmt(x.cargo)} tons, crew ${x.crew} to ${x.full}${x.kind === "Ship" ? "" : ". A station: it can only shift a tick or two, and several batteries can fire at it at once"}${x.part ? `. Its ${x.part.toLowerCase()} can be aimed at` : ""}`)),
+    Hull: () => data.parts.hulls.map(x => radio("hull", x.name, x.name, money(x.price), `${x.cls} class, ${fmt(x.tons)} tons, ${fmt(x.dp)} DP, hardpoints ${x.sizes}, Move ${x.move}, Offense ${x.off}, Defense ${x.dfn}${x.engine ? `, ${x.engine} free maneuver SP` : ""}, cargo ${fmt(x.cargo)} tons, crew ${x.crew} to ${x.full}`)),
     Weaponry: () => {
-      const p = data.parts, next = n => p.hard[n] * 2 ** d["extra" + n], top = hullOf().size, only = shownSize != null && shownSize <= top ? shownSize : top, kinds = p.weapons.filter(w => w.size === only), lance = Math.max(0, ...d.guns.map(g => weaponOf(g.weapon).lance)), tube = d.guns.map(g => weaponOf(g.weapon)).find(w => w.launcher), ammo = tube ? tube.ammo : [500, 100];
-      return [d.guns.length ? h("div", null, h("h3", null, "Fitted"), d.guns.map((g, i) => h("div.gun", null, h("b", null, g.weapon), choose(String(g.battery), [["0", "Battery 0, main guns"], ["1", "Battery 1, a second target"], ...(g.battery > 1 ? [[String(g.battery), "Battery " + g.battery]] : [])], v => change(x => x.guns[i].battery = +v)(), `Battery for ${g.weapon}`), h("button", { type: "button", onclick: change(x => x.guns.splice(i, 1)), "aria-label": `Remove ${g.weapon}` }, "Remove"))),
-        lance ? tick("lance", "Laser Lance fires with the other guns", lance, "Otherwise it needs a battery of its own.") : null) : h("p.muted", null, "No weapons yet. Add one from the list."),
-        h("h3", null, "Hardpoints"),
-        [0, 1].map(n => stepper(`Extra, battery ${n}`, d["extra" + n], d["extra" + n] ? change(x => x["extra" + n]--) : null, d["extra" + n] < 6 ? change(x => x["extra" + n]++) : null, `${n ? "For a gun with its own target." : "For a gun beside the main ones."} Next one ${money(next(n))}.`)),
-        h("h3", null, "Add a weapon"), top ? h("label.muted", null, "Weapons made for ", choose(String(only), p.classes.slice(0, top + 1).map((c, i) => [String(i), `${c} class`]).reverse(), v => { shownSize = +v; draw(); }, "Class of weapon")) : null, kinds.map(w => h("div.arm", null, h("span", null, h("b", null, w.name), h("small", null, (w.launcher ? "Fires a missile or rocket each round" : w.effect ? `${w.effect[0].toUpperCase() + w.effect.slice(1)}, Intensity ${fmt(w.intensity)}, −1 per ${fmt(w.km)} km${w.reach ? `, reaches ${fmt(w.reach)} km` : ""}${w.shots ? `, ${w.shots} a battle` : ""}` : `${fmt(w.damage)} ${w.type}, ${w.rof} shot${w.rof === 1 ? "" : "s"}, −1 per ${fmt(w.km)} km${w.bonus ? `, ${signed(w.bonus)} to hit` : ""}${w.recharge ? `, ${w.recharge} to recharge` : ""}${w.shots ? `, ${w.shots} a battle` : ""}`) + (w.points === 1 ? "" : w.points ? `, ${w.points} hardpoints` : ", no hardpoint"))), h("span.cost", null, extra(w.price)),
-          h("button", { type: "button", "aria-label": `Add ${w.name}`, onclick: change(x => { const alone = w.lance > 0 && x.guns.some(g => g.battery === 0 && g.weapon !== w.name); x.guns.push({ weapon: w.name, battery: alone ? 1 : 0 }); }) }, "Add"))),
-        h("h3", null, "Ammunition"), count("missiles", "Missiles aboard", `${money(ammo[0])} each, not in the price`, 999), count("rockets", "Rockets aboard", `${money(ammo[1])} each, not in the price`, 999), data.parts.parasite == null ? null : count("parasites", "Parasites aboard", `${money(data.parts.parasite)} each, not in the price. A missile that disrupts instead of doing damage.`, 999)];
+      const p = data.parts, o = view.options, b = many() ? Math.min(addTo, o.batteries) : 0, share = b > 1 ? o.outside : 1, top = shownKind === "split" ? o.size - 2 : o.size, only = shownSize != null && shownSize <= top ? shownSize : top, sizes = []; for (let k = top; k >= -1; k--) sizes.push([String(k), `Size ${letter(k)}`]);
+      const list = p.weapons.filter(w => w.turret ? o.turrets && shownKind === "standard" : w.size === only && (shownKind === "split" ? w.split > 1 : w.split === 1 && w.military === (shownKind === "military")));
+      const groups = [...new Map(d.guns.map(g => [g.weapon + "|" + g.battery, g])).values()], lance = d.guns.map(g => ({ ...g, more: weaponOf(g.weapon).lance })).filter(g => g.more), shared = lance.some(g => d.guns.some(q => q.battery === g.battery && q.weapon !== g.weapon));
+      const less = (x, g, n) => { for (; n > 0; n--) x.guns.splice(x.guns.findLastIndex(q => q.weapon === g.weapon && q.battery === g.battery), 1); }, rooms = Array(o.batteries).fill(0).map((_, k) => [String(k + 1), k ? `Battery ${k + 1}` : "Battery 1, main"]);
+      return [groups.length ? h("div", null, h("h3", null, "Fitted"), groups.map(g => { const w = weaponOf(g.weapon), n = group(g.weapon, g.battery), step = Math.min(n, n % w.split || w.split), full = w.turret ? n >= o.turrets : !w.points; return h("div.gun", null, h("b", null, `${n}x ${g.weapon}`),
+          many() && !w.turret ? choose(String(g.battery), rooms, v => change(x => x.guns.forEach(q => { if (q.weapon === g.weapon && q.battery === g.battery) q.battery = +v; }))(), `Battery for ${g.weapon}`) : null,
+          h("button", { type: "button", onclick: change(x => less(x, g, step)), "aria-label": `Fewer ${g.weapon}` }, "−"), h("button", { type: "button", disabled: full, onclick: change(x => { for (let k = 0; k < w.split; k++) x.guns.push({ weapon: g.weapon, battery: g.battery }); }), "aria-label": `More ${g.weapon}` }, "+")); }),
+        shared || d.lance ? box("lance", "Laser Lance fires with the other guns", Math.max(0, ...lance.map(g => g.more)), "Otherwise it needs a battery of its own.") : null) : h("p.muted", null, "No weapons yet. Add one from the list."),
+        many() ? h("p.muted", null, `In a round, only one battery can fire at each enemy. Weapons and extra hardpoints outside battery 1 cost ${o.outside === .5 ? "half" : pct(o.outside)}.`) : null,
+        h("h3", null, "Add a weapon"), h("div.pick", null, choose(String(only), sizes, v => { shownSize = +v; draw(); }, "Size"), choose(shownKind, [["standard", "Standard"], ["military", "Military"], ...(o.size > 0 ? [["split", "Split hardpoint"]] : [])], v => { shownKind = v; shownSize = null; draw(); }, "Kind of weapon"), many() ? choose(String(b), rooms, v => { addTo = +v; draw(); }, "Add to battery") : null),
+        shownKind === "split" ? h("p.muted", null, `Three guns on one size ${letter(only + 2)} hardpoint, for the price of one full-size gun. Each fires by itself.`) : shownKind === "military" ? h("p.muted", null, "A quarter more damage for 45% more money.") : null,
+        list.map(w => { const at = w.turret && many() ? 1 : b, taken = w.turret ? d.guns.filter(g => g.weapon === w.name).length >= o.turrets : !w.points && d.guns.some(g => g.weapon === w.name); return h("div.arm", null, h("span", null, h("b", null, w.name), h("small", null, does(w))), h("span.cost", null, extra(w.price * w.split * (w.turret ? 1 : share))),
+          h("button", { type: "button", disabled: taken, "aria-label": `Add ${w.name}`, onclick: change(x => { for (let k = 0; k < w.split; k++) x.guns.push({ weapon: w.name, battery: at }); }) }, w.split > 1 ? "Add 3" : "Add")); }),
+        h("h3", null, "Extra hardpoints"), h("p.muted", null, "Two in all. Weapons for them are bought separately."),
+        o.extra.map((q, k) => stepper(`Size ${q.letter}`, d.extra[k], d.extra[k] ? change(x => x.extra[k]--) : null, view.next.length ? change(x => x.extra[k]++) : null, view.next.length ? `Next one ${money(view.next[k])}.` : "No room for more.")),
+        many() && d.extra.some(n => n) ? h("label.amount", null, h("span", null, h("b", null, "They join")), choose(String(d.extras_in), rooms, v => change(x => x.extras_in = +v)(), "Battery for extra hardpoints")) : null,
+        h("h3", null, "Ammunition"), each("missiles", "Missiles aboard", "For a Missile Tube."), each("rockets", "Rockets aboard", "A tenth of a missile's damage."), each("parasites", "Parasites aboard", "Disrupts instead of doing damage.")];
     },
-    Armor: () => [h("h3", null, "Armor"), data.parts.armors.map(x => radio("armor", x.name, x.name, extra(x.price), `DR ${x.dr}, PEN Defense ${x.pen}`)), h("h3", null, "Shield"), data.parts.shields.map(x => radio("shield", x.name, x.name, extra(x.price), x.field ? `${fmt(x.field)} power field` : "No power field")),
-      tick("recharge", data.parts.gear.recharge.name, data.parts.gear.recharge.price, "The engineer restores 10% of the field per success point. Needs a shield."), h("h3", null, "Hardening"),
-      tick("hardening", "MIL Hardening", Math.floor((hullOf().price || 0) / 2), "Costs half the hull's price. Adds Buffer Points worth 20% of the ship's DP.", x => x.bp = x.hardening ? Math.round(hullOf().dp / 5) : 0), d.hardening || d.bp ? count("bp", "Buffer Points", "Change this only if the ship is special", 10000000) : null],
-    Engines: () => { const p = data.parts.points, keys = Object.keys(p).map(Number), hull = hullOf(); return [h("p.muted", null, "Each limit starts at the hull's own. Points added to one limit cost less after the first."), [["move", "Move", "move"], ["off", "Offense", "off"], ["dfn", "Defense", "dfn"]].map(([k, t, m]) => { const at = d[k], can = n => keys.includes(n); return stepper(t, at, can(at - 1) ? change(x => x[k]--) : null, can(at + 1) ? change(x => x[k]++) : null, `Hull ${hull[m]}, ${at ? `${signed(at)} for ${money(p[at])}` : "nothing added"}.${can(at + 1) ? ` Next point ${extra(p[at + 1] - p[at])}.` : ""}`, hull[m] + at); }),
-      tick("flywheel", data.parts.gear.flywheel.name, data.parts.gear.flywheel.price, "Fill it with 10 engineering success points, then boosts give more."), h("h3", null, "Nitro"), tick("rig", "Nitro Rig", data.parts.rig, "Needed to use nitro."), stepper("Nitro charges", d.nitro, d.nitro ? change(x => { x.nitro--; if (!x.nitro) x.rig = false; }) : null, d.nitro < 99 ? change(x => { if (!x.nitro) x.rig = true; x.nitro++; }) : null, `${money(data.parts.nitro)} each. One use, +4 to movement.`)]; },
-    Equipment: () => { const p = data.parts, e = h("input", { type: "text", maxLength: 500, value: d.notes, onchange: () => change(x => x.notes = e.value)() }); return [h("h3", null, "Electronics"), tick("suite", p.gear.suite.name, p.gear.suite.price, "Cuts range penalties by the sensor operator's level."), stepper("ECM", d.ecm, d.ecm ? change(x => x.ecm--) : null, d.ecm < p.ecm.length - 1 ? change(x => x.ecm++) : null, `Harder to hit, and can blind missiles. ${d.ecm ? `Level ${d.ecm} costs ${money(p.ecm[d.ecm].price)}.` : ""}${d.ecm < p.ecm.length - 1 ? ` Next level ${extra(p.ecm[d.ecm + 1].price - p.ecm[d.ecm].price)}.` : ""}`),
-      p.jammer.length > 1 ? stepper("Jammer", d.jammer, d.jammer ? change(x => x.jammer--) : null, d.jammer < p.jammer.length - 1 ? change(x => x.jammer++) : null, `Takes 2 a level from enemy sensor rolls. ${d.jammer ? `Level ${d.jammer} costs ${money(p.jammer[d.jammer].price)}.` : ""}${d.jammer < p.jammer.length - 1 ? ` Next level ${extra(p.jammer[d.jammer + 1].price - p.jammer[d.jammer].price)}.` : ""}`) : null,
-      p.gear.stealth ? tick("stealth", p.gear.stealth.name, p.gear.stealth.price, "From 1 tick or more, an enemy needs a good sensor roll to aim or lock on. A Hard Burn gives it away.") : null, h("p.muted", null, "Each device in use costs the sensor operator 5 REA a round. The stealth hull costs none."),
-      p.gear.drone ? tick("drone", p.gear.drone.name, p.gear.drone.price, "Flies ahead and adds 2 to every sensor operator roll.") : null,
-      p.gear.firewall ? [h("h3", null, "Protection from resisted attacks"), h("p.muted", null, "Each adds half the ship's DP to its Resistance against one kind."), [["firewall", "Against computer viruses."], ["slick", "Against tractor beams and harpoons."], ["shielding", "Against EMP weapons and parasites."]].map(([k, note]) => tick(k, p.gear[k].name, p.gear[k].price, note))] : null,
-      p.gear.grappler ? [h("h3", null, "Boarding"), tick("grappler", p.gear.grappler.name, p.gear.grappler.price, "Grapples at 14 instead of the usual 12."), tick("penetrator", p.gear.penetrator.name, p.gear.penetrator.price, "Opens the enemy hull without a gun."), count("marines", "Marines aboard", `${money(p.marine)} each. Each adds 1 to the fight for the bridge, attacking or defending.`, 99), tick("guard", p.gear.guard.name, p.gear.guard.price, "Boarders take 2 off their security and computer rolls.")] : null,
-      h("h3", null, "Power"), tick("capacitor", p.gear.capacitor.name, p.gear.capacitor.price, "Energy weapons gain 10% damage per engineering success point, up to double."), h("h3", null, "Flares and decoys"), tick("canister", "Flare Canister", p.canister, "Lets the ship launch flares at missiles, and decoys."), count("flares", "Flares aboard", "$100 each, not in the price", 999), p.gear.stealth ? count("decoys", "Decoys aboard", `${money(p.decoy)} each, not in the price. Draws half the shots until it is hit.`, 999) : null,
-      h("h3", null, "Comfort and other costs"), tick("lux", "Lux Styling", p.lux * hullOf().full, `$${p.lux} for each of ${hullOf().full} crew. No effect in combat.`), count("other", "Other cost", "Anything the lists leave out", 100000000, "any"), h("label.amount", null, h("span", null, h("b", null, "Notes")), e)]; },
+    Armor: () => { const o = view.options; return [h("h3", null, "Armor"), o.armor.map((x, k) => radio("armor", k, x.name, extra(x.price), `DR ${x.dr}, PEN Defense ${fmt(x.pen)}`)), h("h3", null, "Power field"), o.shield.map((x, k) => radio("shield", k, k ? `Level ${k}` : "None", extra(x.price), x.field ? `Absorbs ${fmt(x.field)} points before armor` : "No power field")), tick("recharge"),
+      h("h3", null, "Hull hardening"), o.hardening.map((x, k) => radio("hardening", k, k ? `Level ${k}` : "None", extra(x.price), k ? `${fmt(x.bp)} Buffer Points, ${x.share}% of DP` : "No Buffer Points")), o.gear.screen ? h("h3", null, "Against missiles") : null, tick("screen")]; },
+    Engines: () => { const o = view.options, hull = hullOf(); return [h("p.muted", null, `The hull sets the limits: Move ${hull.move}, Offense ${hull.off}, Defense ${hull.dfn}. An upgrade gives maneuver success points every round without a roll${hull.engine ? `, on top of the ${hull.engine} this hull comes with` : ""}.`), h("h3", null, "Engine upgrade"), o.engine.map((x, k) => radio("engine", k, k ? `Level ${k}` : "None", extra(x), k ? `${k} more maneuver SP${k > 1 ? "s" : ""} every round` : "The hull's own engine")),
+      h("h3", null, "Boosts"), tick("flywheel"), each("nitro", "Nitro charges", "One use, +4 to movement.", 99)]; },
+    Equipment: () => { const o = view.options, e = h("input", { type: "text", maxLength: 500, value: d.notes, onchange: () => change(x => x.notes = e.value)() }); return [h("h3", null, "Electronics"), tick("suite", "Cuts range penalties by the sensor operator's level."), level("ecm", "ECM", "Harder to hit, for enemies whose sensor roll is lower. Can blind missiles.", o.ecm), level("jammer", "Jammer", "Takes 2 a level from enemy sensor rolls. A level 3 operator ignores it.", o.jammer), tick("stealth"), tick("drone"),
+      h("p.muted", null, "The Sensor Suite and ECM each cost the sensor operator 8 REA a round. Other devices cost 5, and the stealth hull and drone cost none."),
+      h("h3", null, "Protection from resisted attacks"), h("p.muted", null, "Each adds half the ship's DP to its Resistance against one kind."), tick("firewall", "Against computer viruses."), tick("slick", "Against tractor beams and harpoons."), tick("shielding", "Against EMP weapons and parasites."),
+      h("h3", null, "Flares and decoys"), tick("canister"), each("flares", "Flares aboard", "Draws one missile away."), each("decoys", "Decoys aboard", "Takes a hit meant for the ship on 1 to 3 on 1d6."),
+      h("h3", null, "Boarding"), tick("grappler"), tick("penetrator"), each("marines", "Marines aboard", "Adds 1 to the fight for the bridge, attacking or defending.", 99), tick("guard"), h("h3", null, "Power"), tick("capacitor"),
+      h("h3", null, "Comfort and other costs"), box("lux", "Lux Styling", o.lux, `For all ${hullOf().full} crew. No effect in combat.`), count("other", "Other cost", "Anything the lists leave out", 100000000, "any"), h("label.amount", null, h("span", null, h("b", null, "Notes")), e)]; },
   };
 
   /* ---- trying it out ---- */
@@ -125,9 +137,9 @@ const Designer = (() => {
   const chance = r => (r.a + (r.none + r.ran) / 2) / r.n;     /* a fight nobody wins counts as half */
   function verdict() {
     const row = test.rows.find(r => r.even); if (!row) return null;
-    const pts = 100 * (chance(test.results[row.after]) - .5), worth = Math.round(pts * 1.2) * 100, cost = test.extra, name = d.name || "The new design";
+    const pts = 100 * (chance(test.results[row.after]) - .5), rate = view.options.rate, worth = Math.round(pts * rate / 50) * 50, cost = test.extra, name = d.name || "The new design";
     const first = Math.abs(pts) < 2 ? `${name} and ${test.base} are about even. The difference, ${pts.toFixed(1)} points, is within the noise.` : `${name} beats ${test.base} in ${(50 + pts).toFixed(1)}% of fights, ${Math.abs(pts).toFixed(1)} points ${pts > 0 ? "better" : "worse"} than even.`;
-    const second = Math.abs(pts) < 2 ? `It costs ${more(cost)}.` : pts > 40 ? `It costs ${more(cost)}. So close to certain, more strength no longer shows, so a price cannot be read from this fight.` : `At $1,200 for 10 points, that is worth about ${money(worth)}. It costs ${more(cost)}.`;
+    const second = Math.abs(pts) < 2 ? `It costs ${more(cost)}.` : pts > 40 ? `It costs ${more(cost)}. So close to certain, more strength no longer shows, so a price cannot be read from this fight.` : `Upgrades for this class of hull cost about ${money(10 * rate)} for 10 points, so that is worth about ${money(worth)}. It costs ${more(cost)}.`;
     return [h("p.verdict", null, first), h("p", null, second), test.changes > 1 ? h("p.muted", null, `This is the effect of all ${test.changes} changes together. To see one alone, make only that change.`) : null];
   }
   function drawTest() {
@@ -157,19 +169,20 @@ const Designer = (() => {
   }
   function draw() {
     const box = $("#design"), keep = box.querySelector(".parts") ? box.querySelector(".parts").scrollTop : 0, was = box.dataset.tab;
+    if (!data.parts) { box.replaceChildren(h("div.begin", null, h("h2", null, "Design a ship"), h("p", null, "The ships spreadsheet in use has the old rules and prices, which the designer no longer uses. You can still fight with its ships."), h("p", null, "Get the latest ships, load a newer spreadsheet, or choose “Use the original ships” on the set-up screen."))); return; }
     if (!view) {
       box.replaceChildren(h("div.begin", null, h("h2", null, "Design a ship"), h("p", null, "Start from a ship on the list, change one thing, and see what it does to its chance of winning. Or start from a bare hull."),
         h("div.starts", null, h("div", null, h("h3", null, "Copy a ship"), data.ships.map(s => h("button", { type: "button", onclick: () => open(s.name) }, h("b", null, s.name), h("small", null, `${s.hull}, ${money(s.price)}${s.design ? ", your design" : ""}`)))),
-          h("div", null, h("h3", null, "Start from a hull"), data.parts.hulls.map(x => h("button", { type: "button", onclick: () => fresh(x.name) }, h("b", null, x.name), h("small", null, `${fmt(x.tons)} tons, ${x.hardpoints} hardpoints, ${x.price == null ? "no price given" : money(x.price)}`))))))); return;
+          h("div", null, h("h3", null, "Start from a hull"), data.parts.hulls.map(x => h("button", { type: "button", onclick: () => fresh(x.name) }, h("b", null, x.name), h("small", null, `${x.cls} class, hardpoints ${x.sizes}, ${money(x.price)}`))))))); return;
     }
     const s = view.ship, w = view.was, one = (t, k) => h("div", null, h("small", null, t), h("b", null, fmt(s[k])), w && w[k] !== s[k] ? h("i" + (s[k] > w[k] ? ".ok" : ".no"), null, ` ${s[k] > w[k] ? "+" : "−"}${fmt(Math.abs(s[k] - w[k]))}`) : null);
     const compare = choose(base || "", [["", "Nothing"], ...data.ships.map(x => [x.name, x.name])], guard(async v => { base = v || null; test = null; if (against === "@base" && !base) against = "@all"; await work({ design: { ...d, source: base || "" }, base }); }), "Compare with"), p = view.paste;
     if (against === "@base" && !base) against = "@all"; if (against[0] !== "@" && !shipOf(against)) against = base ? "@base" : "@all";
     box.replaceChildren(
       h("div.work", null, h("div.bar1", null, h("button", { type: "button", onclick: () => { view = d = null; test = null; draw(); } }, "◀ Start another"), drawSave()),
-        h("div.panel.draw", null, outline(), h("div.stats", null, one("DP", "dp"), one("Minor wound at", "wound"), one("Buffer Points", "bp"), one("Power field", "field"), one("Armor DR", "dr"), one("PEN Defense", "pen"), one("Move limit", "move"), one("Offense limit", "off"), one("Defense limit", "dfn")),
+        h("div.panel.draw", null, outline(), h("div.stats", null, one("DP", "dp"), one("Minor wound at", "wound"), one("Buffer Points", "bp"), one("Power field", "field"), one("Armor DR", "dr"), one("PEN Defense", "pen"), one("Move limit", "move"), one("Offense limit", "off"), one("Defense limit", "dfn"), one("Free SPs", "engine")),
           s.problems.length ? h("p.warn", null, "Rules check: " + s.problems.join("; ") + ". You can still save it and fight with it.") : null, view.hints.map(t => h("p.muted", null, t))),
-        h("div.two", null, h("div.panel", null, h("h2", null, "Price"), h("table", null, view.items.filter(x => x.cost || !/^(Standard armor|No shield)$/.test(x.text)).map(x => h("tr", null, h("td", null, x.text), h("td.n", null, money(x.cost)))), h("tr.sum", null, h("td", null, "Total"), h("td.n", null, money(s.price))))),
+        h("div.two", null, h("div.panel", null, h("h2", null, "Price"), h("table", null, view.items.map(x => h("tr", null, h("td", null, x.text), h("td.n", null, money(x.cost)))), h("tr.sum", null, h("td", null, "Total"), h("td.n", null, money(s.price))))),
           h("div.panel", null, h("h2", null, "Changes"), h("div.pick", null, "Compared with", compare), w ? view.changes.length ? h("table", null, view.changes.map(x => h("tr", null, h("td", null, x.text), h("td.n", null, extra(x.cost)))), h("tr.sum", null, h("td", null, "Difference in price"), h("td.n", null, extra(s.price - w.price)))) : h("p.muted", null, `Nothing yet. This is the same ship as ${base}.`) : h("p.muted", null, "Pick a ship to see what sets this one apart."))),
         drawTest(),
         h("details.panel.more", null, h("summary", null, "Copy this ship into a spreadsheet by hand"), h("p", null, "In the Ships tab, click the first empty cell in column A and paste the main row. ", `Then click column ${p.column} of the same row and paste the rest. The columns between them have formulas and fill themselves in.`),

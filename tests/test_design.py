@@ -1,11 +1,12 @@
 """Checks that designs cost and do what the Ships tab says, and that saving one leaves the rest of the sheet alone."""
-import io, json, os, sys, threading, zipfile
+import io, json, os, random, sys, threading, zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import app, design as D, shared, sheets
 
 B = sheets.Book(app.SHIPPED)
+OLD = os.path.join(os.path.dirname(app.SHIPPED), "docs", "rebalance", "Ships and Battle Setup, old rules.xlsx")
 with open(app.SHIPPED, "rb") as f: RAW = f.read()
 
 
@@ -15,54 +16,62 @@ def a(tmp_path, monkeypatch):
     return app.App()
 
 
-def variant(base="Night Raid", name="Night Raid 2", **k): return {**D.from_ship(B, base), "source": base, "name": name, "notes": "", **k}
+def variant(base="Stock Pinnace", name="Pinnace 2", **k): return {**D.from_ship(B, base), "source": base, "name": name, "notes": "", **k}
+def guns(*what): return [dict(weapon=w, battery=b) for w, b, n in what for _ in range(n)]
+def cost(hull, **k): return D.row(B, D.clean(B, {**D.blank(B, hull), "name": "x", **k}))["Total price"] - sheets.num(B.hulls[hull]["Price"])
 
 
 @pytest.mark.parametrize("name", B.ships)
 def test_the_sheet_agrees(name):
     """The sheet's own formulas gave these values for every ship on the list."""
-    s = B.ships[name]; r = D.row(B, D.clean(B, D.from_ship(B, name)))
+    s = B.ships[name]; d = D.from_ship(B, name); r = D.row(B, D.clean(B, d))
     for c in D.FORMULAS: assert r[c] == (s[c] if isinstance(r[c], str) else pytest.approx(s[c] or 0, abs=.01)), c
-    assert B.problems(name) == []
+    assert D.clean(B, d) == d and B.problems(name) == []
 
 
-def test_weapon_classes():
-    """Each class has the whole suite, scaled by the Weapon Classes tab, and no ship can mount a weapon that is too big for it."""
-    for c, (times, points) in {"Sloop": (2, 2), "Clipper": (4, 2), "Galleon": (20, 2), "Cruiser": (60, 3), "Behemoth": (125, 2)}.items():
-        suite = {n: w for n, w in B.weapons.items() if w["Class"] == c}; assert len(suite) == 23
-        for n, w in suite.items():
-            old = B.weapons[w["Based on"]]; same = ("Type", "Shots per round", "Km per -1 to hit", "To-hit bonus", "Kind", "Effect", "Max range (km)"); assert n.startswith(c)
-            assert [w[k] for k in same] == [old[k] for k in same] and sheets.num(w["Damage"]) == times * sheets.num(old["Damage"]) and sheets.num(w["Hardpoints"]) == points * sheets.num(old["Hardpoints"])
-        assert B.missile_size(B.weapons[f"{c} Torpedo Tube"]) == 100 * times and B.gun(f"{c} Torpedo Tube", 0, 0)[1] == 100 * times
-    assert B.gun("Missile Tube", 0, 0)[1] == 100 and B.gun("Clipper Laser Lance", 0, 0)[9] == 1 and B.gun("Galleon 127mm Chain", 0, 0)[9] == 0
-    fit = lambda hull, *guns, **k: B.problems("x", D.row(B, {**D.blank(B, hull), "name": "x", "guns": [dict(weapon=g, battery=0) for g in guns], **k}))
-    assert "too big" in fit("Pinnace", "Sloop 40mm Chain")[0] and "too big" in fit("Clipper", "Galleon 127mm Chain")[0]
-    assert fit("Clipper", "Clipper 57mm Chain", "Sloop 40mm Chain") == fit("Clipper", "20mm Chain", "Clipper 57mm Chain", "20mm Chain") == []
-    assert "battery of its own" in fit("Clipper", "Clipper Laser Lance", "20mm Chain")[0] and fit("Clipper", "Clipper Laser Lance", "20mm Chain", lance=True) == []
-    d = D.clean(B, {**D.blank(B, "Clipper"), "name": "x", "guns": [dict(weapon="Clipper Laser Lance", battery=0), dict(weapon="20mm Chain", battery=0)], "lance": True}); row = D.row(B, d)
-    assert row["Other cost"] == B.lance_extra("Clipper Laser Lance") and B.lance_extra("Lureax Laser Lance") == 10300
+def test_prices_by_class():
+    """Prices as printed in the Ship Construction Rules."""
+    assert [cost(h, armor=2) for h in ("Drekar", "Pinnace", "Schooner", "Clipper", "Galleon", "Cruiser", "Behemoth")] == [1350, 2700, 7300, 14600, 73000, 182000, 364500]
+    assert [cost("Pinnace", hardening=n) for n in (1, 2, 3)] == [1200, 2500, 3900] and [cost("Clipper", hardening=n) for n in (1, 2, 3)] == [8640, 18360, 28620]      # a share of the hull's price
+    assert [cost("Pinnace", engine=n) for n in (1, 2, 3)] == [950, 2000, 3150] and [cost("Pinnace", jammer=n) for n in (1, 2, 3)] == [50, 100, 150] and [cost("Galleon", ecm=n) for n in (1, 2, 3)] == [12150, 27000, 43000]
+    assert cost("Galleon", missiles=2, rockets=1, decoys=3, flares=1, marines=4) == 1200 + 240 + 4500 + 2000 + 400 and cost("Pinnace", lux=True, other=5) == 755
+    assert cost("Pinnace", screen=True) == 0 and cost("Schooner", screen=True) == 800                  # only from Sloop class up
 
 
-def test_book_prices():
-    """Prices as printed in the components book."""
-    d = D.blank(B, "Pinnace"); cost = lambda **k: D.row(B, {**d, **k})["Total price"] - 10000
-    assert [cost(move=n) for n in (1, 2, 3, 4)] == [5000, 7500, 10000, 15000]
-    assert [cost(extra0=n) for n in (1, 2, 3)] == [6000, 18000, 42000] and [cost(extra1=n) for n in (1, 2)] == [1500, 4500]
-    assert cost(armor="Hex-Grid") == 1000 and cost(shield="Generator 500", recharge=True) == 6000 and cost(nitro=2, rig=True) == 1500 and cost(lux=True) == 750
-    assert cost(guns=[dict(weapon="Lureax Laser Lance", battery=0)], lance=True) == 20000 and cost(guns=[dict(weapon="12mm Chain", battery=0)] * 2) == -2000
-    assert [cost(jammer=n) for n in (1, 2, 3)] == [500, 1000, 1200] and cost(stealth=True) == 1500 and cost(canister=True, decoys=3) == 1000
-    assert [cost(**{f: True}) for f in ("firewall", "slick", "shielding", "drone")] == [500, 500, 500, B.gear["Search Drone"]] and cost(guns=[dict(weapon="Tractor Beam", battery=0)], parasites=3) == 2400
-    assert [cost(**{f: True}) for f in ("grappler", "penetrator", "guard")] == [200, 200, 200] and cost(marines=4) == 400
+def test_extra_hardpoints():
+    assert [cost("Pinnace", extra=x) for x in ([1], [2], [0, 1], [0, 2], [1, 1])] == [1300, 3200, 850, 2130, 2580] and [cost("Galleon", extra=x) for x in ([1], [2], [0, 0, 1], [0, 1, 0, 1])] == [26000, 64000, 6500, 16250]
+    assert cost("Galleon", extra=[1], extras_in=2) == 13000 and cost("Pinnace", extra=[0, 0, 1]) == 0   # nothing is two sizes smaller than a Pinnace's
+    with pytest.raises(D.Problem): D.clean(B, {**D.blank(B, "Clipper"), "extra": [2, 1]})
 
 
-def test_hardening_costs_half_the_hull():
-    cost = lambda hull: D.row(B, {**D.blank(B, hull), "hardening": True})["Equipment $"]
-    assert [cost(h) for h in ("Karve x2", "Pinnace", "Cargo Hauler", "Clipper", "Galleon", "Corvette")] == [1400, 5000, 6000, 20000, 100000, 0]      # the book has no price for a Corvette
-    assert D.lines(B, {**D.blank(B, "Clipper"), "hardening": True})["hardening"][2] == 20000
+def test_batteries_and_split_guns():
+    full = [("Autocannon E", 1, 3), ("Autocannon D", 2, 4), ("Autocannon C", 3, 4)]
+    assert cost("Galleon", guns=guns(*full)) == 54000 and cost("Galleon", guns=guns(("Point Defense Turret", 3, 2))) == 800      # half price outside battery 1, but not for turrets
+    assert cost("Schooner", guns=guns(("Autocannon A (split)", 0, 3))) == cost("Schooner", guns=guns(("Autocannon C", 0, 1))) == 3000
+    d = D.clean(B, {**D.blank(B, "Clipper"), "guns": guns(("Autocannon B", 3, 2))}); assert {g["battery"] for g in d["guns"]} == {0}      # a Clipper has one battery
+    d = D.clean(B, {**d, "hull": "Cruiser"}); assert {g["battery"] for g in d["guns"]} == {1}
+    assert sheets.num(D.row(B, variant("Stock Galleon", extra=[1, 0, 0, 0], extras_in=3))["Extras in battery"]) == 3
+
+
+def test_where_the_guns_sit():
+    at = lambda hull, *what, **k: [[(p["size"], p["weapon"], p["n"], p["joined"]) for p in b["points"]] for b in D.mounts(B, D.clean(B, {**D.blank(B, hull), "guns": guns(*what), **k}))]
+    assert at("Schooner", ("Autocannon A (split)", 0, 3), ("Laser B", 0, 1)) == [[("C", "Autocannon A (split)", 3, False), ("B", "Laser B", 1, False), ("B", None, 0, False)]]
+    assert at("Schooner", ("Autocannon C", 0, 2)) == [[("C", "Autocannon C", 1, False), ("B", "Autocannon C", 1, False), ("B", "Autocannon C", 1, True)]]      # two joined
+    assert at("Pinnace", ("Spinal Rail Cannon B", 0, 1), ("Knife Laser B", 0, 1), extra=[0, 1]) == [[("B", "Spinal Rail Cannon B", 1, False), ("B", "Spinal Rail Cannon B", 1, True), ("A", None, 0, False)]]
+    assert [len(b) for b in at("Galleon", extra=[2], extras_in=2)] == [3, 6, 4]
+
+
+def test_mounts_agree_with_the_rules_check():
+    rng = random.Random(3); hulls = list(B.hulls); arms = [w for w, r in B.weapons.items() if r["Kind"] != "Ammo"]
+    for _ in range(400):
+        hull = rng.choice(hulls); fit = [w for w in arms if B.size(B.weapons[w]) <= B.size(B.hulls[hull])]
+        d = D.clean(B, {**D.blank(B, hull), "name": "x", "guns": guns(*((rng.choice(fit), rng.randint(1, 3), rng.randint(1, 3)) for _ in range(rng.randint(1, 6)))), "extra": rng.choice([[0], [1], [2], [1, 1], [0, 0, 1, 1]]), "extras_in": rng.randint(1, 3)})
+        said = sum(int(p.split()[0]) for p in B.problems("x", D.row(B, d)) if "no hardpoint. Each" in p); assert said == sum(len(b["over"]) for b in D.mounts(B, d)), d
 
 
 def test_a_design_survives_the_sheet():
-    d = D.clean(B, variant(name="Raid & <Run>", rig=True, nitro=2, lux=True, extra1=1, canister=True, flares=3, decoys=2, jammer=2, stealth=True, firewall=True, slick=True, shielding=True, drone=True, parasites=2, grappler=True, penetrator=True, guard=True, marines=3, guns=[dict(weapon="Plasma Maul", battery=0), dict(weapon="Missile Tube", battery=1)], missiles=4, notes="For Tuesday."))
+    d = D.clean(B, variant("Stock Galleon", name="Raid & <Run>", nitro=2, lux=True, extra=[1, 0, 0, 1], extras_in=2, flares=3, decoys=2, jammer=2, armor=1, shield=2, hardening=3, engine=1, ecm=2, **dict.fromkeys(set(D.GEAR), True), parasites=2, marines=3, rockets=1, missiles=4,
+                               guns=guns(("Plasma maul E", 1, 2), ("Missile Tube D", 2, 1), ("Autocannon C (split)", 1, 3), ("Point Defense Turret", 1, 5)), other=7, notes="For Tuesday."))
     r = D.row(B, d); raw = D.write(RAW, d["name"], r); b = sheets.Book(io.BytesIO(raw))
     assert D.from_ship(b, d["name"]) == d and {n: s for n, s in b.ships.items() if n != d["name"]} == B.ships
     for c, v in r.items(): assert (b.ships[d["name"]][c] or 0) == pytest.approx(v or 0, abs=.01), c
@@ -73,30 +82,39 @@ def test_a_design_survives_the_sheet():
 
 
 def test_changes_and_rules(a):
-    v = a.design(dict(design=variant(suite=True), base="Night Raid"))
-    assert v["changes"] == [dict(text="Added Sensor Suite", cost=5000), dict(text="Removed Other cost", cost=-750)] or v["changes"] == [dict(text="Added Sensor Suite", cost=5000)]
-    three = [dict(weapon="20mm Chain", battery=0)] * 3
-    assert "3 hardpoints" in a.design(dict(design=variant(guns=three)))["ship"]["problems"][0]
-    assert "battery 0" in a.design(dict(design=variant(guns=three, extra1=1)))["ship"]["problems"][0]
-    assert a.design(dict(design=variant(guns=three, extra0=1)))["ship"]["problems"] == []
+    v = a.design(dict(design=variant(suite=True, armor=1), base="Stock Pinnace"))
+    assert v["changes"] == [dict(text="Added Hex-Grid armor", cost=1300), dict(text="Added Sensor Suite", cost=950)] and v["next"] == [1300, 850, 0, 0]
+    v = a.design(dict(design=variant("Stock Galleon", guns=guns(("Autocannon E", 1, 3), ("Autocannon D", 1, 4), ("Autocannon C", 3, 4))), base="Stock Galleon")); assert v["changes"] == [dict(text="Autocannon D moved to another battery", cost=12000)] and "battery 1" in v["ship"]["problems"][0]
+    three = guns(("Autocannon B", 0, 3)); assert "no hardpoint" in a.design(dict(design=variant(guns=three)))["ship"]["problems"][0] and a.design(dict(design=variant(guns=three, extra=[1])))["ship"]["problems"] == []
+    lance = guns(("Laser Lance B", 0, 1), ("Autocannon B", 0, 1)); v = a.design(dict(design=variant(guns=lance))); assert "battery of its own" in v["ship"]["problems"][0]
+    v = a.design(dict(design=variant(guns=lance, lance=True))); assert v["ship"]["problems"] == [] and dict(text="Laser Lance beside other guns", cost=4700) in v["items"]
+
+
+def test_old_designs_are_set_aside(a, tmp_path):
+    """A list with the old rules, holding a design, gives way to the new one."""
+    old = app.sheets.Book(OLD)
+    with open(OLD, "rb") as f: raw = D.write(f.read(), "My Raider", {**old.ships["Proxima Raider"], "Ship": "My Raider", "Notes": "Designed in the viewer."})
+    a.load(raw); assert "My Raider" in a.book.ships and a.data()["parts"] is None and a.data()["own"]
+    a.reset(); assert set(a.book.ships) == set(B.ships) and "My Raider was designed under the old ones" in a.said
+    assert "My Raider" in sheets.Book(str(tmp_path / "My ships (old rules).xlsx")).ships
 
 
 def test_save_edit_and_delete(a):
-    a.save_design(dict(design=variant(suite=True))); assert app.App().book.ships["Night Raid 2"]["Sensor Suite"] == "Yes"      # still there after a restart
-    a.save_design(dict(design=variant(suite=False), replaces="Night Raid 2")); assert a.book.ships["Night Raid 2"]["Sensor Suite"] == "No" and len(a.book.ships) == len(B.ships) + 1
-    for q in (dict(design=variant()), dict(design=variant(name="Night Raid"), replaces="Night Raid"), dict(design=variant(name=" ")), dict(design=variant(name="=1+1"))):
+    a.save_design(dict(design=variant(suite=True))); assert app.App().book.ships["Pinnace 2"]["Suite"] == "Yes"      # still there after a restart
+    a.save_design(dict(design=variant(suite=False), replaces="Pinnace 2")); assert a.book.ships["Pinnace 2"]["Suite"] == "No" and len(a.book.ships) == len(B.ships) + 1
+    for q in (dict(design=variant()), dict(design=variant(name="Stock Pinnace"), replaces="Stock Pinnace"), dict(design=variant(name=" ")), dict(design=variant(name="=1+1"))):
         with pytest.raises(app.Problem): a.save_design(q)
-    assert not a.data()["own"]; a.load(RAW); assert "Night Raid 2" in a.book.ships                      # a new sheet keeps designs
-    with pytest.raises(app.Problem): a.delete_design("Night Raid")
-    a.delete_design("Night Raid 2"); assert a.book.ships == B.ships
+    assert not a.data()["own"]; a.load(RAW); assert "Pinnace 2" in a.book.ships                      # a new sheet keeps designs
+    with pytest.raises(app.Problem): a.delete_design("Stock Pinnace")
+    a.delete_design("Pinnace 2"); assert a.book.ships == B.ships
 
 
 def test_compare_fights_an_unsaved_design(a):
     crew = {k: a.data()["crews"][0][k] for k in ("pilot", "gunner", "sensors", "engineer")}
-    job = a.ask(dict(mode="compare", design=variant(guns=[dict(weapon="KK-Rail Loop Gun", battery=0)] * 2), base="Night Raid", against=[dict(ship="Night Raid"), dict(ship="Bubblenaut")], fights=100, crew=crew))
+    job = a.ask(dict(mode="compare", design=variant(guns=[dict(weapon="Rail gun B", battery=0)] * 2), base="Stock Pinnace", against=[dict(ship="Stock Pinnace"), dict(ship="Stock Drekar")], fights=100, crew=crew))
     assert [(r["even"], r["before"], r["after"]) for r in job["rows"]] == [(True, None, 0), (False, 1, 2)]
     _, ready, *_ = a.todo.get_nowait(); names = [x[3] for x in ready]; guns = [x[4] for x in ready]
-    assert names == [["Night Raid 2", "Night Raid"], ["Night Raid", "Bubblenaut"], ["Night Raid 2", "Bubblenaut"]] and guns[0][:2] == ["KK-Rail Loop Gun"] * 2
+    assert names == [["Pinnace 2", "Stock Pinnace"], ["Stock Pinnace", "Stock Drekar"], ["Pinnace 2", "Stock Drekar"]] and guns[0][:2] == ["Rail gun B"] * 2
 
 
 class Sheet(BaseHTTPRequestHandler):

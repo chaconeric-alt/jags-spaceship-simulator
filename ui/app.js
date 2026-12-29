@@ -36,7 +36,7 @@ function newEntry(name, count = 1) {
 function statBlock(s) {
   const one = (l, v) => h("div", null, h("small", null, l), h("b", null, v));
   return [h("div.stats", null, one("Hull", s.hull), one("Price", "$" + fmt(s.price)), one("DP", fmt(s.dp)), one("Buffer Points", fmt(s.bp)), one("Power field", fmt(s.field)), one("Armor DR", s.dr), one("PEN Defense", s.pen),
-    one("Move limit", s.move), one("Offense limit", s.off), one("Defense limit", s.dfn), s.missiles ? one("Missiles", s.missiles) : null, s.rockets ? one("Rockets", s.rockets) : null),
+    one("Move limit", s.move), one("Offense limit", s.off), one("Defense limit", s.dfn), s.engine ? one("Free SPs", s.engine) : null, s.missiles ? one("Missiles", s.missiles) : null, s.rockets ? one("Rockets", s.rockets) : null),
     h("div.wide", null, h("table", null, h("tr", null, ["Weapon", "Damage", "Shots", "Km per −1", "To hit"].map((t, i) => h(i ? "th.n" : "th", null, t))),
       s.guns.map(g => h("tr", null, h("td", null, gunText(g) + (g.battery ? `, battery ${g.battery}` : "") + (g.recharge ? `, ${g.recharge} to recharge` : "") + (g.shots ? `, ${g.shots} shot${g.shots === 1 ? "" : "s"} a battle` : "")), h("td.n", null, g.launcher ? "by missile" : g.effect ? `${g.effect}, Intensity ${fmt(g.intensity)}` : `${fmt(g.damage)} ${g.type}`), h("td.n", null, g.rof), h("td.n", null, g.launcher ? "–" : fmt(g.km)), h("td.n", null, g.launcher ? "–" : signed(g.bonus)))))),
     s.gear.length ? h("p.muted", null, "Equipment: " + s.gear.join(", ")) : null, s.notes ? h("p.muted", null, s.notes) : null,
@@ -245,10 +245,10 @@ document.addEventListener("keydown", e => {
   const act = { ArrowRight: () => e.shiftKey ? jump("r", 1) : show(at + 1), ArrowLeft: () => e.shiftKey ? jump("r", -1) : show(at - 1), Home: () => show(0), End: () => show(fight.steps.length - 1), " ": play }[e.key];
   if (act) { e.preventDefault(); if (e.key !== " ") stop(); act(); }
 });
-$("#refresh").addEventListener("click", guard(async () => { busy("Getting the latest ships", "Google can take up to half a minute to answer.", .3); take(await api("/api/refresh", {})); busy(); notice("The ships are up to date.", true); }));
+$("#refresh").addEventListener("click", guard(async () => { busy("Getting the latest ships", "Google can take up to half a minute to answer.", .3); const out = await api("/api/refresh", {}); take(out); busy(); notice(out.note || "The ships are up to date.", true); }));
 $("#share").addEventListener("click", () => sharing());
 /* starts once every script is loaded */
 document.addEventListener("DOMContentLoaded", guard(async () => {
   take(await api("/api/data"));
-  if (d.shared && d.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
+  if (data.shared && data.shared.direct) try { take(await api("/api/refresh", {})); } catch (e) { notice(`${e.message} The ships from last time are in use.`); }
 }));

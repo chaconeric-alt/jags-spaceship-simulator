@@ -1,5 +1,5 @@
 """Ship designs: works out a design's statistics and price the way the Ships tab does, and writes it to the tab as a row."""
-import io, os, re, zipfile
+import io, math, re, zipfile
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 import openpyxl
@@ -7,41 +7,78 @@ import sheets
 from sheets import num
 
 MARK = "Designed in the viewer"            # in the Notes column, so a design is known as one wherever the sheet goes
-GEAR = {"hardening": ("MIL Hardening", "MIL Hardening"), "recharge": ("Shield Recharge", "Shield Recharge Module"), "suite": ("Sensor Suite", "Sensor Suite"),
-        "flywheel": ("Flywheel", "Flywheel 10"), "capacitor": ("Capacitor", "Capacitor Grid"), "stealth": ("Stealth Hull", "Stealth Hull"),
-        "firewall": ("Computer Firewall", "Computer Firewall"), "slick": ("Anti-Grapple", "Anti-Grapple System"), "shielding": ("EMP Shielding", "EMP Shielding"), "drone": ("Search Drone", "Search Drone"),
-        "grappler": ("Aggressive Grappler", "Aggressive Grappler"), "penetrator": ("Boarding Penetrator", "Boarding Penetrator"), "guard": ("Security System", "Security System")}      # field: (Ships column, name on the Equipment tab)
-LIMITS = {"move": ("Move", "Max Move"), "off": ("Off", "Max Off"), "dfn": ("Def", "Max Def")}
+LEVELS = {"armor": ("Armor level", "Armor"), "shield": ("Field level", "Power field"), "hardening": ("Hardening level", "Hull hardening"), "engine": ("Engine level", "Engine upgrade"),
+          "ecm": ("ECM level", "ECM"), "jammer": ("Jammer level", "Jammer")}      # field: (Ships column, name on the Upgrades tab). A jammer costs the same for each level
+GEAR = {"suite": ("Suite", "Sensor suite"), "screen": ("Screen", "Missile screen"),
+        **{f: (n, n) for f, n in dict(recharge="Shield Recharge", stealth="Stealth Hull", flywheel="Flywheel", capacitor="Capacitor", canister="Flare Canister", drone="Search Drone", firewall="Computer Firewall", slick="Anti-Grapple",
+                                      shielding="EMP Shielding", grappler="Aggressive Grappler", penetrator="Boarding Penetrator", guard="Security System").items()}}
+EACH = {"nitro": ("Nitro charges", "Nitro charge", 99), "missiles": ("Missiles carried", "Missile", 999), "rockets": ("Rockets carried", "Rocket", 999), "parasites": ("Parasites carried", "Parasite", 999),
+        "flares": ("Flares carried", "Flare", 999), "decoys": ("Decoys carried", "Decoy", 999), "marines": ("Marines", "Marine", 99)}      # bought one by one; the last number is the most the page takes
+EXTRA = ("Extra hardpoints (battery 0)", *(f"Extra hardpoints, {d} smaller" for d in sheets.SMALLER))      # by how many sizes smaller than the hull's own
+ARMORS = ("Standard", "Hex-Grid", "Military")
+TITLE = {"armor": "{} armor", "shield": "Power field {}", "hardening": "Hull hardening {}", "engine": "Engine upgrade {}", "ecm": "ECM {}", "jammer": "Jammer {}"}
 LUX = 75                                               # Lux Styling, for each of the full crew
-SHOWN = {"Move": "Move", "Off": "Offense", "Def": "Defense"}
-COUNTS = {"bp": 10_000_000, "missiles": 999, "rockets": 999, "parasites": 999, "nitro": 99, "flares": 999, "decoys": 999, "marines": 99, "extra0": 6, "extra1": 6}
-TICKS = (*GEAR, "canister", "rig", "lux", "lance")
+KINDS = len(sheets.SLOTS)
+RATE = [95 * k for k in (.5, 1, 2, 4, 20, 50, 100)]    # what upgrades cost for each point of win chance, by class from light craft up
 
 
 class Problem(Exception):
     """Something the person can fix. The message is shown as it is."""
 
 
-def blank(book, hull):
-    return dict(name="", hull=hull, armor=next(iter(book.armors)), shield=next(iter(book.shields)), guns=[], move=0, off=0, dfn=0, ecm=0, jammer=0, other=0, notes="", source="", **dict.fromkeys(COUNTS, 0), **dict.fromkeys(TICKS, False))
-
-
 def suffix(k): return "" if k == 1 else f"#{k}"
+
+
+def tens(x): return int(math.floor(x / 10 + .5 + 1e-9)) * 10      # ROUND(x, -1) on the sheet
+
+
+def blank(book, hull):
+    return dict(name="", hull=hull, guns=[], extra=[0] * len(EXTRA), extras_in=1, other=0, lux=False, lance=False, notes="", source="", **dict.fromkeys((*LEVELS, *EACH), 0), **dict.fromkeys(GEAR, False))
+
+
+def upgrade(book, hull, name, level=1):
+    """An upgrade's row on the Upgrades tab for a hull's class, or None if that class cannot have it."""
+    return book.upgrades.get((book.hulls[hull]["Class"], name, level))
+
+
+def price(book, hull, name, level=1):
+    r = upgrade(book, hull, name, level)
+    return 0 if not r else tens(num(book.hulls[hull]["Price"]) * float(r["Share of hull price"])) if r.get("Share of hull price") else num(r["Price"])
+
+
+def level_price(book, hull, f, n):
+    name = LEVELS[f][1]; return n * price(book, hull, name) if f == "jammer" else price(book, hull, name, n)
+
+
+def levels(book, hull, f):
+    """The highest level of an upgrade that a hull can have."""
+    return 3 if f == "jammer" else max((n for c, name, n in book.upgrades if (c, name) == (book.hulls[hull]["Class"], LEVELS[f][1])), default=0)
+
+
+def extra_price(book, hull, extra, battery=1):
+    """Extra hardpoints: the price for one or two full-size ones, or of each smaller one, with half as much again for a second."""
+    small = [price(book, hull, f"Extra hardpoint, {d} smaller") for d in sheets.SMALLER]
+    more = next((small[d] for d in reversed(range(len(small))) if extra[d + 1]), 0) if sum(extra) > 1 else 0
+    return (price(book, hull, "Extra hardpoints", extra[0]) + sum(n * p for n, p in zip(extra[1:], small)) + tens(more / 2)) * (book.outside if battery > 1 else 1)
+
+
+def gun_price(book, g): return num(book.weapons[g["weapon"]]["Price"]) * (book.outside if g["battery"] > 1 else 1)
+
+
+def is_turret(book, weapon): return bool(num(book.weapons[weapon].get("Point defense bonus")))
 
 
 def from_ship(book, name):
     """The design behind a ship on the list."""
-    s = book.ships[name]; d = blank(book, s["Hull"]); yes = lambda c: s.get(c) == "Yes"
-    d.update(name=name, armor=s["Armor"], shield=s.get("Shield") or d["shield"], bp=num(s.get("Buffer Points")), missiles=num(s.get("Missiles carried")), rockets=num(s.get("Rockets carried")), parasites=num(s.get("Parasites carried")), marines=num(s.get("Marines")),
-             nitro=num(s.get("Nitro charges")), ecm=num(s.get("ECM level")), jammer=num(s.get("Jammer level")), other=num(s.get("Other cost")), extra0=num(s.get("Extra hardpoints (battery 0)")), extra1=num(s.get("Extra hardpoints (battery 1)")),
-             canister=yes("Flare Canister"), flares=num(s.get("Flares carried")), decoys=num(s.get("Decoys carried")), **{f: yes(c) for f, (c, _) in GEAR.items()}, **{f: num(s.get(c + " +")) for f, (c, _) in LIMITS.items()})
+    s = book.ships[name]; d = blank(book, s["Hull"])
+    d.update(name=name, other=num(s.get("Other cost")), extra=[num(s.get(c)) for c in EXTRA], extras_in=num(s.get("Extras in battery"), 1), **{f: num(s.get(c)) for f, (c, *_) in {**LEVELS, **EACH}.items()}, **{f: s.get(c) == "Yes" for f, (c, _) in GEAR.items()})
     for k in sheets.SLOTS:
         if s.get(f"Weapon {k}"): d["guns"] += [dict(weapon=s[f"Weapon {k}"], battery=num(s.get("Battery" + suffix(k)))) for _ in range(num(s.get("Qty" + suffix(k)), 1))]
     note = s.get("Notes") or ""; made = re.search(rf" ?(?:Other cost includes ([^.]*)\. )?{MARK}(?: from (.*?))?\.$", note)
     if made:                                       # take apart what `row` put together
         note = note[:made.start()]; d["source"] = made[2] if made[2] in book.ships else ""; paid = made[1] or ""
-        for field, what in (("rig", "Nitro Rig"), ("lux", "Lux Styling"), ("lance", "Laser Lance")):
-            if what in paid and d["other"] >= extras(book, d)[field][1]: d[field] = True; d["other"] -= extras(book, d)[field][1]
+        for field, (what, cost) in extras(book, d).items():
+            if what in paid and d["other"] >= cost: d[field] = True; d["other"] -= cost
     elif (more := lance_extra(book, d)) and d["other"] >= more: d["lance"] = True; d["other"] -= more
     d["notes"] = note
     return d
@@ -50,144 +87,168 @@ def from_ship(book, name):
 def is_design(s): return bool(re.search(rf"{MARK}(?: from .*?)?\.$", s.get("Notes") or ""))
 
 
-def lance_extra(book, d):
-    return max((book.lance_extra(g["weapon"]) for g in d["guns"] if sheets.LANCE in g["weapon"]), default=0)
+def lance_extra(book, d): return max((int(book.lance_extra(g["weapon"])) for g in d["guns"] if sheets.LANCE in g["weapon"]), default=0)
 
 
 def extras(book, d):
     """Costs with no column of their own, which go in Other cost."""
-    return {"rig": ("Nitro Rig", book.gear.get("Nitro Rig", 500)), "lux": ("Lux Styling", LUX * num(book.hulls[d["hull"]].get("Full crew"))), "lance": ("Laser Lance beside other guns", lance_extra(book, d) or sheets.LANCE_BESIDE)}
+    return {"lux": ("Lux Styling", LUX * num(book.hulls[d["hull"]].get("Full crew"))), "lance": ("Laser Lance beside other guns", lance_extra(book, d))}
 
 
 def clean(book, q):
-    """A design from the page, checked."""
+    """A design from the page, checked. What its hull has no room for, such as a third battery, is put right."""
     if not isinstance(q, dict) or q.get("hull") not in book.hulls: raise Problem("Pick a hull from the list.")
-    d = blank(book, q["hull"])
+    hull = q["hull"]; d = blank(book, hull); many = len(book.batteries(book.hulls[hull]))
     def whole(v, low, high, what):
         try: n = int(v or 0)
         except (TypeError, ValueError): raise Problem(f"{what} needs a whole number.")
         if not low <= n <= high: raise Problem(f"{what} must be from {low:,} to {high:,}.")
         return n
-    for f, options in (("armor", book.armors), ("shield", book.shields)):
-        if q.get(f) not in options: raise Problem(f"Pick the {f} from the list.")
-        d[f] = q[f]
-    for f, (c, _) in LIMITS.items():
-        d[f] = whole(q.get(f), min(book.points), max(book.points), SHOWN[c])
-    if whole(q.get("ecm"), 0, 9, "ECM") not in book.ecm: raise Problem("Pick the ECM level from the list.")
-    if whole(q.get("jammer"), 0, 9, "Jammer") not in book.jammer: raise Problem("Pick the jammer level from the list.")
-    d["ecm"] = int(q.get("ecm") or 0); d["jammer"] = int(q.get("jammer") or 0); d["other"] = whole(q.get("other"), -1_000_000, 100_000_000, "Other cost")
-    for f, top in COUNTS.items(): d[f] = whole(q.get(f), 0, top, f if f != "bp" else "Buffer Points")
-    for f in TICKS: d[f] = bool(q.get(f))
+    for f, (c, _) in LEVELS.items(): d[f] = min(whole(q.get(f), 0, 9, c), levels(book, hull, f))
+    for f, (c, _, most) in EACH.items(): d[f] = whole(q.get(f), 0, most, c)
+    for f, (_, n) in GEAR.items(): d[f] = bool(q.get(f)) and upgrade(book, hull, n) is not None
+    d["other"] = whole(q.get("other"), -1_000_000, 100_000_000, "Other cost"); d["lux"] = bool(q.get("lux"))
+    asked = q.get("extra") or []; d["extra"] = [whole(asked[k] if k < len(asked) else 0, 0, sheets.MOST_EXTRA, "Extra hardpoints") for k in range(len(EXTRA))]
+    d["extra"] = [n if k == 0 or upgrade(book, hull, f"Extra hardpoint, {k} smaller") else 0 for k, n in enumerate(d["extra"])]
+    if sum(d["extra"]) > sheets.MOST_EXTRA: raise Problem(f"A ship can have {sheets.MOST_EXTRA} extra hardpoints in all.")
+    d["extras_in"] = min(max(1, whole(q.get("extras_in"), 0, 9, "The battery")), many or 1)
     for g in q.get("guns") or []:
-        if book.weapons.get(g.get("weapon"), {}).get("Kind") not in ("Gun", "Launcher"): raise Problem("Pick weapons from the list.")
-        d["guns"].append(dict(weapon=g["weapon"], battery=whole(g.get("battery"), 0, 9, "Battery")))
-    if len(d["guns"]) > 60: raise Problem("A ship can have up to 60 weapons.")
+        w = g.get("weapon")
+        if book.weapons.get(w, {}).get("Kind") not in ("Gun", "Launcher"): raise Problem("Pick weapons from the list.")
+        b = whole(g.get("battery"), 0, 9, "Battery"); d["guns"].append(dict(weapon=w, battery=0 if many < 2 else 1 if is_turret(book, w) else min(max(1, b), many)))
+    if len(d["guns"]) > 100: raise Problem("A ship can have up to 100 weapons.")
+    d["lance"] = bool(q.get("lance")) and lance_extra(book, d) > 0
     d["name"] = " ".join(str(q.get("name") or "").split()); d["notes"] = " ".join(str(q.get("notes") or "").split())[:500]
     d["source"] = q["source"] if q.get("source") in book.ships else ""
     return d
 
 
+def groups(d):
+    """The guns by weapon and battery: {(weapon, battery): how many}."""
+    out = {}
+    for g in d["guns"]: out[g["weapon"], g["battery"]] = out.get((g["weapon"], g["battery"]), 0) + 1
+    return out
+
+
 def row(book, d):
     """The design as a row of the Ships tab, with what the tab's formulas would work out."""
-    hull = book.hulls[d["hull"]]; s = {"Ship": d["name"], "Hull": d["hull"], "Armor": d["armor"], "Shield": d["shield"], "Buffer Points": d["bp"]}
-    slots = {}
-    for g in d["guns"]: slots[g["weapon"], g["battery"]] = slots.get((g["weapon"], g["battery"]), 0) + 1
-    if len(slots) > 4: raise Problem("The Ships tab has room for 4 kinds of weapon on a ship. Remove one kind, or put guns of the same kind in the same battery.")
-    slots = [(w, q, b) for (w, b), q in slots.items()] + [(None, None, None)] * (4 - len(slots))
-    for k, (w, q, b) in enumerate(slots, 1): s[f"Weapon {k}"], s["Qty" + suffix(k)], s["Battery" + suffix(k)] = w, q, b
-    paid = [(what, cost) for f, (what, cost) in extras(book, d).items() if d[f]]; yes = lambda v: "Yes" if v else "No"
-    for f, (c, _) in LIMITS.items(): s[c + " +"] = d[f]
-    for f, (c, _) in GEAR.items(): s[c] = yes(d[f])
+    s = {"Ship": d["name"], "Hull": d["hull"]}; slots = [(w, q, b) for (w, b), q in groups(d).items()]
+    if len(slots) > KINDS: raise Problem(f"The Ships tab has room for {KINDS} kinds of weapon on a ship. Remove one kind, or put guns of the same kind in the same battery.")
+    for k, (w, q, b) in enumerate(slots + [(None, None, None)] * (KINDS - len(slots)), 1): s[f"Weapon {k}"], s["Qty" + suffix(k)], s["Battery" + suffix(k)] = w, q, b
+    paid = [(what, cost) for f, (what, cost) in extras(book, d).items() if d[f]]
     note = ("Other cost includes " + " and ".join(f"{what} ${cost:,}" for what, cost in paid) + ". " if paid else "") + MARK + (f" from {d['source']}" if d["source"] and d["source"] != d["name"] else "") + "."
-    s.update({"Missiles carried": d["missiles"], "Rockets carried": d["rockets"], "Nitro charges": d["nitro"], "ECM level": d["ecm"], "Other cost": d["other"] + sum(c for _, c in paid),
-              "Notes": (d["notes"] + " " + note).strip(), "Extra hardpoints (battery 0)": d["extra0"], "Extra hardpoints (battery 1)": d["extra1"], "Flare Canister": yes(d["canister"]), "Flares carried": d["flares"], "Jammer level": d["jammer"], "Decoys carried": d["decoys"], "Parasites carried": d["parasites"], "Marines": d["marines"]})
+    s.update({c: d[f] for f, (c, *_) in {**LEVELS, **EACH}.items()}); s.update({c: "Yes" if d[f] else "No" for f, (c, _) in GEAR.items()})
+    s.update(zip(EXTRA, d["extra"])); s.update({"Extras in battery": d["extras_in"], "Other cost": d["other"] + sum(c for _, c in paid), "Notes": (d["notes"] + " " + note).strip()})
     s.update(worked_out(book, s)); return s
 
 
 def worked_out(book, s):
     """The columns the Ships tab has formulas for."""
-    hull = book.hulls[s["Hull"]]; armor, dr, pen = book.armors[s["Armor"]]; shield, field = book.shields[s.get("Shield") or "None"]
-    guns = [(book.weapons[s[f"Weapon {k}"]], s[f"Weapon {k}"], num(s.get("Qty" + suffix(k)))) for k in sheets.SLOTS if s.get(f"Weapon {k}")]
-    a, b = num(s.get("Extra hardpoints (battery 0)")), num(s.get("Extra hardpoints (battery 1)")); up = {c: num(s.get(c + " +")) for c, _ in LIMITS.values()}
-    used = sum(q * num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)) for w, n, q in guns); have = num(hull["Hardpoints"]) + a + b
-    r = {"DP": num(hull["DP"]), "Minor wound at": num(hull["DP"]) / 3, "Armor DR": dr, "PEN Def": pen, "Power Field": field, **{f"{c} limit": num(hull[m]) + up[c] for c, m in LIMITS.values()},
-         "Hull $": num(hull["Price"]), "Weapons $": sum(q * num(w["Price"]) for w, _, q in guns), "Defenses $": armor + shield, "Engines $": sum(book.points[n] for n in up.values()),
-         "Equipment $": sum(gear_price(book, g, s["Hull"]) for c, g in GEAR.values() if s.get(c) == "Yes") + num(s.get("Nitro charges")) * book.gear["Nitro charge"] + book.ecm[num(s.get("ECM level"))] + book.jammer[num(s.get("Jammer level"))] + num(s.get("Marines")) * book.gear.get("Marine", 0),
-         "Hardpoints used": f"{used} of {have}" + (", too many" if used > have else "")}
-    r["Total price"] = sum(r[c] for c in ("Hull $", "Weapons $", "Defenses $", "Engines $", "Equipment $")) + num(s.get("Other cost")) + points_cost(book, a, b) + (s.get("Flare Canister") == "Yes") * book.gear.get("Flare Canister", 1000)
-    return r
+    hull = s["Hull"]; h = book.hulls[hull]; dp = num(h["DP"]); n = lambda c: num(s.get(c)); value = lambda name, level, column="Value": num((upgrade(book, hull, name, level) or {}).get(column))
+    guns = [dict(weapon=s[f"Weapon {k}"], battery=n("Battery" + suffix(k)), n=n("Qty" + suffix(k))) for k in sheets.SLOTS if s.get(f"Weapon {k}")]
+    r = {"Class": h["Class"], "DP": dp, "Buffer Points": int(dp * value("Hull hardening", n("Hardening level")) / 100 + .5), "Armor DR": value("Armor", n("Armor level")) if n("Armor level") else num(h["Standard DR"]),
+         "PEN Def": value("Armor", n("Armor level"), "PEN Def") if n("Armor level") else num(h["Standard PEN Def"]), "Power Field": value("Power field", n("Field level")), **{f"{c} limit": num(h[f"Max {c}"]) for c in ("Move", "Off", "Def")},
+         "Engine SP": num(h["Free SP"]) + value("Engine upgrade", n("Engine level")), "Missile Screen": value("Missile screen", 1) if s.get("Screen") == "Yes" else 0, "Sensor Suite": s.get("Suite"),
+         "Armor": ARMORS[n("Armor level")], "Shield": f"Power field {n('Field level')}" if n("Field level") else "None", "Minor wound at": dp / 3, "Hull $": num(h["Price"]), "Weapons $": sum(g["n"] * gun_price(book, g) for g in guns),
+         "Upgrades $": sum(level_price(book, hull, f, n(c)) for f, (c, _) in LEVELS.items()) + sum(price(book, hull, g) for c, g in GEAR.values() if s.get(c) == "Yes") + sum(n(c) * price(book, hull, g) for c, g, _ in EACH.values())
+         + extra_price(book, hull, [n(c) for c in EXTRA], num(s.get("Extras in battery"), 1)), "Hardpoints used": "See the rules check"}
+    r["Total price"] = r["Hull $"] + r["Weapons $"] + r["Upgrades $"] + n("Other cost"); return r
 
 
-def gear_price(book, g, hull): return book.hardening(hull) if g == "MIL Hardening" else book.gear.get(g, 0)
+def options(book, hull):
+    """What a hull can be fitted with, and what each choice costs."""
+    h = book.hulls[hull]; size = book.size(h); up = lambda name, k: upgrade(book, hull, name, k) or {}; top = {f: range(levels(book, hull, f) + 1) for f in LEVELS}; dp = num(h["DP"])
+    return dict(size=size, armor=[dict(name=ARMORS[k], price=price(book, hull, "Armor", k), dr=num(up("Armor", k).get("Value") if k else h["Standard DR"]), pen=num(up("Armor", k).get("PEN Def") if k else h["Standard PEN Def"])) for k in top["armor"]],
+                shield=[dict(price=price(book, hull, "Power field", k), field=num(up("Power field", k).get("Value"))) for k in top["shield"]],
+                hardening=[dict(price=price(book, hull, "Hull hardening", k), bp=int(dp * num(up("Hull hardening", k).get("Value")) / 100 + .5), share=num(up("Hull hardening", k).get("Value"))) for k in top["hardening"]],
+                engine=[price(book, hull, "Engine upgrade", k) for k in top["engine"]], ecm=[price(book, hull, "ECM", k) for k in top["ecm"]], jammer=[k * price(book, hull, "Jammer") for k in top["jammer"]],
+                gear={f: dict(name=c if f not in ("suite", "screen") else "Sensor Suite" if f == "suite" else "Missile Screen", price=price(book, hull, n), about=up(n, 1).get("Effect") or "", value=num(up(n, 1).get("Value"))) for f, (c, n) in GEAR.items() if up(n, 1)},
+                each={f: price(book, hull, n) for f, (_, n, _) in EACH.items()}, extra=[dict(letter=book.letter(size - k), price=price(book, hull, "Extra hardpoints" if k == 0 else f"Extra hardpoint, {k} smaller")) for k in range(len(EXTRA)) if k == 0 or up(f"Extra hardpoint, {k} smaller", 1)],
+                turrets=num(h.get("Point defense turrets")), batteries=len(book.batteries(h)), outside=book.outside, lux=LUX * num(h.get("Full crew")), rate=RATE[size + 1])
 
 
-def points_cost(book, a, b):
-    return book.hard_point[0] * (2 ** a - 1) + book.hard_point[1] * (2 ** b - 1)       # each more costs double the last
+def mounts(book, d):
+    """Which weapons sit on which hardpoints: a list of batteries, each with its hardpoints, largest first, and any weapons left over.
+    Follows `Book.unmounted`: the largest weapon first, each on the smallest hardpoint that holds it, or else on joined ones."""
+    hull = book.hulls[d["hull"]]; size = book.size(hull); out = []; rooms = book.batteries(hull)
+    for b, room in enumerate(rooms, 1):
+        points = [dict(size=k, extra=False, weapon=None, n=0, joined=False) for k, n in sorted(room.items(), reverse=True) for _ in range(n)]
+        if b == min(d["extras_in"], len(rooms)): points += [dict(size=size - k, extra=True, weapon=None, n=0, joined=False) for k, n in enumerate(d["extra"]) for _ in range(n)]
+        want, over = [], []
+        for (w, at), q in groups(d).items():
+            r = book.weapons[w]; needs = num(r.get("Hardpoints"), 1); split = num(r.get("Guns per hardpoint"), 1)
+            if is_turret(book, w) or not needs or (len(rooms) > 1 and at != b): continue
+            while q > 0:
+                on = min(q, split); q -= on; want.append((book.size(r) + (sheets.SPLIT_DOWN if split > 1 else 0), w, on, needs))
+
+        def take(k, used, join=False):
+            """The hardpoints for something of size k: one that is large enough, or two of the next size down joined."""
+            for p in sorted((p for p in points if not p["weapon"] and id(p) not in used and (p["size"] == k if join else p["size"] >= k)), key=lambda p: (p["size"], p["extra"])): return [p]
+            if k <= -1: return []
+            one = take(k - 1, used, True); two = one and take(k - 1, used | {id(p) for p in one}, True); return one + two if two else []
+        for k, w, n, needs in sorted(want, key=lambda x: -x[0]):
+            for part in range(needs):
+                got = take(k, frozenset())
+                for i, p in enumerate(got): p.update(weapon=w, n=n, joined=i > 0 or part > 0)
+                if not got: over.append(dict(weapon=w, n=n))
+        out.append(dict(points=[dict(p, size=book.letter(p["size"])) for p in points], over=over))
+    return out
 
 
 def lines(book, d):
     """What the ship is made of: {part: (words, how many, cost)}."""
-    out = {"hull": (f"{d['hull']} hull", 1, num(book.hulls[d["hull"]]["Price"]))}
+    hull = d["hull"]; out = {"hull": (f"{hull} hull", 1, num(book.hulls[hull]["Price"]))}; plural = lambda n, w: f"{n} {w.lower()}{'s' if n > 1 else ''}"
     for g in d["guns"]:
-        w = g["weapon"]; n = out.get("gun " + w, (w, 0, 0))[1] + 1; out["gun " + w] = (w, n, n * num(book.weapons[w]["Price"]))
-    for f, n in (("extra0", 0), ("extra1", 1)):
-        if d[f]: out[f] = (f"{d[f]} extra hardpoint{'s' if d[f] > 1 else ''}, battery {n}", 1, points_cost(book, *((d[f], 0) if n == 0 else (0, d[f]))))
-    out["armor"] = (f"{d['armor']} armor", 1, book.armors[d["armor"]][0])
-    out["shield"] = (f"{d['shield']} shield" if book.shields[d["shield"]][1] else "No shield", 1, book.shields[d["shield"]][0])
-    for f, (c, _) in LIMITS.items():
-        if d[f]: out[f] = (f"{SHOWN[c]} {d[f]:+d}".replace("-", "−"), 1, book.points[d[f]])
-    for f, (c, g) in GEAR.items():
-        if d[f]: out[f] = (g + (f", {d['bp']:,} Buffer Points" if f == "hardening" else ""), 1, gear_price(book, g, d["hull"]))
-    if d["bp"] and not d["hardening"]: out["hardening"] = (f"{d['bp']:,} Buffer Points", 1, 0)
-    if d["ecm"]: out["ecm"] = ("ECM " + "I" * d["ecm"], 1, book.ecm[d["ecm"]])
-    if d["jammer"]: out["jammer"] = ("Jammer " + "I" * d["jammer"], 1, book.jammer[d["jammer"]])
-    if d["nitro"]: out["nitro"] = (f"{d['nitro']} nitro charge{'s' if d['nitro'] > 1 else ''}", 1, d["nitro"] * book.gear["Nitro charge"])
-    if d["marines"]: out["marines"] = (f"{d['marines']} marine{'s' if d['marines'] > 1 else ''}", 1, d["marines"] * book.gear.get("Marine", 0))
-    if d["canister"]: out["canister"] = ("Flare Canister", 1, book.gear.get("Flare Canister", 1000))
+        w = g["weapon"]; _, n, cost = out.get("gun " + w, (w, 0, 0)); out["gun " + w] = (w, n + 1, cost + gun_price(book, g))
+    if sum(d["extra"]): out["extra"] = ("Extra hardpoint" + ("s" if sum(d["extra"]) > 1 else "") + ", " + ", ".join(f"{n}{book.letter(book.size(book.hulls[hull]) - k)}" for k, n in enumerate(d["extra"]) if n) + (f", in battery {d['extras_in']}" if len(book.batteries(book.hulls[hull])) > 1 else ""), 1, extra_price(book, hull, d["extra"], d["extras_in"]))
+    for f in LEVELS:
+        if d[f]: out[f] = (TITLE[f].format(ARMORS[d[f]] if f == "armor" else d[f]), 1, level_price(book, hull, f, d[f]))
+    named = options(book, hull)["gear"]
+    for f in GEAR:
+        if d[f]: out[f] = (named[f]["name"], 1, named[f]["price"])
+    for f, (_, n, _) in EACH.items():
+        if d[f]: out[f] = (plural(d[f], n), 1, d[f] * price(book, hull, n))
     for f, (what, cost) in extras(book, d).items():
         if d[f]: out[f] = (what, 1, cost)
     if d["other"]: out["other"] = ("Other cost", 1, d["other"])
-    for f in ("missiles", "rockets", "parasites", "flares", "decoys"):
-        if d[f]: out[f] = (f"{d[f]} {f if d[f] > 1 else f[:-1]} aboard", 1, 0)
     return out
-
-
-def batteries(d): return sorted((g["weapon"], g["battery"]) for g in d["guns"])
 
 
 def changes(book, old, new):
     """What is different between two designs, in words, with what each difference costs."""
-    a, b = lines(book, old), lines(book, new); found = []
+    a, b = lines(book, old), lines(book, new); found = []; places = lambda d: {w: sorted(g["battery"] for g in d["guns"] if g["weapon"] == w) for w in {g["weapon"] for g in d["guns"]}}
+    was, now = places(old), places(new)
     for part in dict.fromkeys([*a, *b]):
-        x, y = a.get(part), b.get(part)
+        x, y = a.get(part), b.get(part); cost = (y[2] if y else 0) - (x[2] if x else 0)
+        if part.startswith("gun ") and x and y and x[1] == y[1]:
+            if was[x[0]] != now[x[0]] and old["hull"] == new["hull"]: found.append(dict(text=f"{x[0]} moved to another battery", cost=cost))
+            elif cost: found.append(dict(text=f"{x[0]} costs differently in its battery", cost=cost))
+            continue
         if x == y: continue
-        cost = (y[2] if y else 0) - (x[2] if x else 0)
         if part.startswith("gun "):
             n = (y[1] if y else 0) - (x[1] if x else 0); text = f"{abs(n)} {'more' if n > 0 else 'fewer'} {(x or y)[0]}" if x and y else f"{'Added' if y else 'Removed'} {abs(n)} {(x or y)[0]}"
+        elif x and y and x[0] == y[0]: text = f"{x[0]}, priced for another class of hull"
         else: text = f"{y[0]} instead of {x[0]}" if x and y else f"Added {y[0]}" if y else f"Removed {x[0]}"
         found.append(dict(text=text, cost=cost))
-    if not any(p.startswith("gun ") and a.get(p) != b.get(p) for p in {*a, *b}) and batteries(old) != batteries(new): found.append(dict(text="Guns moved to another battery", cost=0))
     return found
 
 
 def hints(book, d):
     """Things worth knowing that break no rule."""
-    found = []; kinds = {book.weapons[g["weapon"]]["Kind"] for g in d["guns"]}
-    if book.hulls[d["hull"]].get("Price") is None: found.append(f"The components book gives no price for a {d['hull']}, so this price leaves out the hull{', and its MIL Hardening' if d['hardening'] else ''}.")
-    if d["nitro"] and not d["rig"]: found.append("Using nitro takes a Nitro Rig ($500), which this price leaves out.")
-    if d["rig"] and not d["nitro"]: found.append("The Nitro Rig does nothing without nitro charges.")
-    if "Launcher" in kinds and not d["missiles"] + d["rockets"] + d["parasites"]: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")
-    if d["missiles"] + d["rockets"] + d["parasites"] and "Launcher" not in kinds: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
-    if d["marines"] > num(book.hulls[d["hull"]].get("Full crew")) - num(book.hulls[d["hull"]].get("Min crew")): found.append("There are more marines than berths left over by the smallest crew.")
-    if d["parasites"]: found.append(f"Parasites (${num(book.weapons.get('Parasite', {}).get('Price')):,}) are bought separately, so they are not in the price.")
-    if d["missiles"] + d["rockets"] + d["flares"] + d["decoys"]:
-        tube = next((book.weapons[g["weapon"]] for g in d["guns"] if book.weapons[g["weapon"]]["Kind"] == "Launcher"), {}); big, small = (book.weapons.get(n, {}) for n in book.ammo(tube))
-        found.append(f"{'Torpedoes' if book.size(tube) else 'Missiles'} (${num(big.get('Price')):,}), rockets (${num(small.get('Price')):,}), flares ($100) and decoys (${book.gear.get('Decoy', 0):,}) are bought separately, so they are not in the price.")
+    found = []; hull = book.hulls[d["hull"]]; carried = d["missiles"] + d["rockets"] + d["parasites"]
+    tubes = [w for w, _ in groups(d) if book.weapons[w]["Kind"] == "Launcher" and not num(book.weapons[w].get("Missiles per launch"))]
+    if tubes and not carried: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")
+    if carried and not tubes: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
+    for (w, _), n in groups(d).items():
+        each = num(book.weapons[w].get("Guns per hardpoint"), 1)
+        if n % each: found.append(f"A split hardpoint holds {each} of the {w}, and one of its hardpoints is not full.")
+    if d["canister"] and not d["flares"] + d["decoys"]: found.append("The Flare Canister has no flares or decoys to launch.")
+    if d["marines"] > num(hull.get("Full crew")) - num(hull.get("Min crew")): found.append("There are more marines than berths left over by the smallest crew.")
     return found
 
 
 # ---- the spreadsheet ---------------------------------------------------------------------
-FORMULAS = ("DP", "Minor wound at", "Armor DR", "PEN Def", "Power Field", "Move limit", "Off limit", "Def limit", "Hull $", "Weapons $", "Defenses $", "Engines $", "Equipment $", "Total price", "Hardpoints used")
+FORMULAS = ("Class", "DP", "Buffer Points", "Armor DR", "PEN Def", "Power Field", "Move limit", "Off limit", "Def limit", "Engine SP", "Missile Screen", "Sensor Suite", "Armor", "Shield", "Minor wound at", "Hull $", "Weapons $", "Upgrades $", "Total price", "Hardpoints used")
 CELL = re.compile(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", re.S)
 
 

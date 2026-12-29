@@ -55,21 +55,24 @@ class Book:
         self.ships = {r["Ship"]: r for r in table(wb["Ships"], 2) if r.get("Ship")}
         self.hulls = {r["Hull"]: r for r in table(wb["Hulls"], 1) if r.get("Hull")}
         self.crews = {r["Crew"]: r for r in table(wb["Crews"], 1) if r.get("Crew")}
-        gear = table(wb["Equipment"], 1)
+        self.upgrades = {(r["Hull class"], r["Upgrade"], num(r["Level"])): r for r in table(wb["Upgrades"], 1) if r.get("Key")} if "Upgrades" in wb else {}      # what each upgrade costs and does on each class of hull
+        gear = table(wb["Equipment"], 1) if "Equipment" in wb else []      # flat prices, on sheets from before the Upgrades tab
         self.armors = {r["Armor"]: (num(r["Price"]), num(r["DR"]), num(r["PEN Def"])) for r in gear if r.get("Armor")}
         self.shields = {r["Shield"]: (num(r["Price#2"]), num(r["Power Field"])) for r in gear if r.get("Shield")}
         self.ecm = {num(r["ECM level"]): num(r["Price#3"]) for r in gear if r.get("ECM level") is not None}
         self.jammer = {num(r["Jammer level"]): num(r["Price#5"]) for r in gear if r.get("Jammer level") is not None} or {0: 0}      # older sheets have none
         self.gear = {r["Other equipment"]: num(r["Price#4"]) for r in gear if r.get("Other equipment")}
         self.points = {num(r["Points added to one limit"]): num(r["Total price"]) for r in gear if r.get("Points added to one limit") is not None}
-        self.plus_one = self.points[1]
+        self.plus_one = self.points.get(1, 0)
         self.hard_point = tuple(self.gear.get(f"Extra hardpoint, battery {k}", HARD_POINT[k]) for k in (0, 1))
         self.opponents = [r for r in table(wb["Standard Opponents"], 1) if r.get("Ship")] if "Standard Opponents" in wb else []
         for n, s in self.ships.items():
             if s.get("DP") is None:
                 raise SystemExit(f'"{n}" has no calculated stats. Check its hull, armor and shield, then download the sheet again.')
-        self.rules = {r["Rule"]: r["Value"] for r in table(wb["Rules"], 1) if r.get("Rule") in RULES and r.get("Value") not in (None, "")} if "Rules" in wb else {}
-        self.by_class = "Upgrades" in wb       # upgrades have a price for each class of hull, which the ship designer cannot work out
+        rules = {r["Rule"]: r["Value"] for r in table(wb["Rules"], 1) if r.get("Rule") and r.get("Value") not in (None, "")} if "Rules" in wb else {}
+        self.rules = {n: v for n, v in rules.items() if n in RULES}
+        self.by_class = bool(self.upgrades)
+        self.outside = float(rules.get("Price of guns and extra hardpoints outside battery 1") or 1)      # the share of the price they cost
         b = wb["Battle"]
         self.setup = {b.cell(r, 1).value: b.cell(r, 3).value for r in range(4, 10)}
         self.roster = [r for r in table(b, 10) if r.get("In battle") == "Yes"]
@@ -173,6 +176,7 @@ class Book:
                 if left: found.append(f"{left} of its {f'battery {b} ' if many else ''}weapons {'has' if left == 1 else 'have'} no hardpoint. Each takes one of its own size or larger, or two of the next size down joined")
             for w, _, b in guns:
                 if many and not 1 <= b <= len(batteries) and not num(self.weapons[w].get("Point defense bonus")): found.append(f"the {w} must be in one of batteries 1 to {len(batteries)}")
+            if not many and len({b for w, _, b in guns}) > 1: found.append("it has one battery, so all its weapons must be in the same one")
             if extra + sum(smaller.values()) > MOST_EXTRA: found.append(f"it has {extra + sum(smaller.values())} extra hardpoints and can have {MOST_EXTRA}")
             for d, n in smaller.items():
                 if n and big - d < -1: found.append(f"there is no hardpoint {d} size{'s' if d > 1 else ''} smaller than its own")
@@ -202,6 +206,11 @@ class Book:
         if name == LIGHT: return -1
         if name not in CLASSES: raise SystemExit(f'"{row["Class"]}" is not a class the simulator knows. It knows {", ".join(CLASSES)}.')
         return CLASSES.index(name)
+
+    @staticmethod
+    def letter(size):
+        """The letter for a size of hardpoint: A for light craft, B for a Pinnace, and so on."""
+        return chr(ord("A") + size + 1)
 
     @staticmethod
     def unmounted(weapons, sizes):

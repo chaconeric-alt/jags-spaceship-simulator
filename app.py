@@ -17,6 +17,7 @@ SETTINGS = os.path.join(HERE, "My settings.json")  # the link to a shared list; 
 MAX_SHIPS, MAX_FIGHTS = 12, 200_000
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".gs": "text/plain"}
 GOALS = {"cripple": E.CRIPPLE, "run": E.CRIPPLE_OR_RUN, "escape": E.ESCAPE, "board": E.BOARD}
+OLD = "This ships spreadsheet has the old rules and prices, which the designer no longer uses. You can still fight with its ships. Get the latest ships, load a newer spreadsheet, or choose “Use the original ships”."
 num = sheets.num
 
 
@@ -31,7 +32,7 @@ class App:
     def __init__(self):
         self.lock = threading.Lock()
         self.jobs = collections.OrderedDict(); self.fights = {}; self.todo = queue.Queue(); self.known = collections.OrderedDict()
-        self.ready = False; self.serial = 0
+        self.ready = False; self.serial = 0; self.said = ""
         self.changing = threading.RLock()                 # one change to the ship list at a time
         self.shipped = self.book = sheets.Book(SHIPPED)
         try:
@@ -52,7 +53,9 @@ class App:
             q = b.weapons[w]
             guns.append(dict(name=w, qty=num(s.get("Qty" + x), 1), battery=num(s.get("Battery" + x)), damage=num(q["Damage"]), type=q["Type"], rof=num(q["Shots per round"], 1),
                              km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher", effect=q.get("Effect") or "", intensity=num(q.get("Intensity")), reach=num(q.get("Max range (km)"))))
-        gear = [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System") if s.get(g) == "Yes"]
+        gear = [f"{n} {num(s[c])}" for c, n in (("Hardening level", "Hull hardening"), ("Engine level", "Engine upgrade")) if num(s.get(c))]
+        if num(s.get("Missile Screen")): gear.append(f"Missile Screen, {num(s['Missile Screen'])} a round")
+        gear += [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System") if s.get(g) == "Yes"]
         if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
         if num(s.get("Jammer level")): gear.append(f"Jammer {num(s['Jammer level'])}")
         if num(s.get("Decoys carried")): gear.append(f"Decoys x{num(s['Decoys carried'])}")
@@ -60,7 +63,7 @@ class App:
         if num(s.get("Marines")): gear.append(f"Marines x{num(s['Marines'])}")
         if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
         if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
-        return dict(name=name, hull=s["Hull"], armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
+        return dict(name=name, hull=s["Hull"], batteries=len(b.batteries(b.hulls.get(s["Hull"], {}))), engine=num(s.get("Engine SP")), armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
                           dr=num(s["Armor DR"]), pen=num(s["PEN Def"]), move=num(s["Move limit"]), off=num(s["Off limit"]), dfn=num(s["Def limit"]), missiles=num(s["Missiles carried"]),
                           rockets=num(s["Rockets carried"]), guns=guns, gear=gear, notes=s.get("Notes") or "", problems=b.problems(name, s), wound=num(s["Minor wound at"]), design=D.is_design(s), local=self.local(name, s))
 
@@ -81,19 +84,19 @@ class App:
         G = self.book.settings(); out, few = int(G[E.G_FIGHT_ON]), int(G[E.G_GIVE_UP]); said = []
         if out: said.append(f"A ship is out once its disruption adds up to {out}.")
         if few: said.append(f"A side of {few} or more ships gives up once over half are out.")
+        if any(len(self.book.batteries(h)) > 1 for h in self.book.hulls.values()): said.append("A ship with several batteries can fire only one of them at each enemy in a round.")
         return " ".join(said)
 
     def parts(self):
-        """Everything a ship can be built from, with its price."""
-        b = self.book; price = lambda v: None if v in (None, "") else num(v)
-        return dict(hulls=[dict(name=n, price=price(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), mounts=num(h.get("Missile mounts")),
-                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"]), kind=h.get("Kind") or "Ship", part=h.get("Exposed component") or "", size=b.size(h)) for n, h in b.hulls.items()],
-                    armors=[dict(name=n, price=p, dr=d, pen=q) for n, (p, d, q) in b.armors.items()], shields=[dict(name=n, price=p, field=f) for n, (p, f) in b.shields.items()],
-                    ecm=[dict(level=n, price=p) for n, p in b.ecm.items()], jammer=[dict(level=n, price=p) for n, p in b.jammer.items()], decoy=b.gear.get("Decoy", 0), parasite=num(b.weapons["Parasite"]["Price"]) if "Parasite" in b.weapons else None, marine=b.gear.get("Marine"), points=b.points, hard=b.hard_point,
-                    weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher",
-                                  points=num(w.get("Hardpoints"), sheets.HARDPOINTS.get(n, 1)), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), notes=w.get("Notes") or "", size=b.size(w), lance=b.lance_extra(n) if sheets.LANCE in n else 0,
-                                  ammo=[num(b.weapons.get(a, {}).get("Price")) for a in b.ammo(w)] if w["Kind"] == "Launcher" else []) for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
-                    classes=sheets.CLASSES, gear={f: dict(name=n, price=b.gear[n]) for f, (_, n) in D.GEAR.items() if n in b.gear}, nitro=b.gear["Nitro charge"], rig=b.gear.get("Nitro Rig", 500), canister=b.gear.get("Flare Canister", 1000), lux=D.LUX)
+        """The hulls and weapons a ship can be built from. What else fits depends on the hull, and comes with each design."""
+        b = self.book
+        if not b.by_class: return None           # a sheet from before the prices by class
+        return dict(hulls=[dict(name=n, price=num(h["Price"]), tons=num(h["Tons"]), dp=num(h["DP"]), cargo=num(h.get("Cargo (tons)")), hardpoints=num(h["Hardpoints"]), sizes=h.get("Hardpoint sizes") or "", turrets=num(h.get("Point defense turrets")),
+                                crew=num(h.get("Min crew")), full=num(h.get("Full crew")), move=num(h["Max Move"]), off=num(h["Max Off"]), dfn=num(h["Max Def"]), engine=num(h.get("Free SP")), cls=h["Class"], size=b.size(h)) for n, h in b.hulls.items()],
+                    weapons=[dict(name=n, price=num(w["Price"]), damage=num(w["Damage"]), type=w["Type"] or "", rof=num(w["Shots per round"], 1), km=num(w["Km per -1 to hit"]), bonus=num(w["To-hit bonus"]), launcher=w["Kind"] == "Launcher", salvo=num(w.get("Missiles per launch")),
+                                  points=num(w.get("Hardpoints"), 1), recharge=num(w.get("Rounds to recharge")), shots=num(w.get("Shots per battle")), effect=w.get("Effect") or "", intensity=num(w.get("Intensity")), reach=num(w.get("Max range (km)")), size=b.size(w), turret=D.is_turret(b, n), split=num(w.get("Guns per hardpoint"), 1),
+                                  military="(military)" in n, lance=int(b.lance_extra(n)) if sheets.LANCE in n else 0, strip=num(w.get("Extra field damage %"))) for n, w in b.weapons.items() if w["Kind"] != "Ammo"],
+                    letters="ABCDEFG")
 
     def source(self):
         """Where the ships come from, for the top of the page."""
@@ -120,15 +123,19 @@ class App:
         new = {k: v for k, v in {**self.settings, **what}.items() if v is not None}; self.keep(SETTINGS, json.dumps(new, indent=1).encode()); self.settings = new
 
     def install(self, raw, names=None, **what):
-        """Puts a spreadsheet to use. Designs that exist only on this computer are carried over to it. `names` are the ships in the shared list."""
+        """Puts a spreadsheet to use, and says in `said` what the person should know about it. Designs that exist only on this computer are carried over to it. `names` are the ships in the shared list."""
+        self.said = ""
         try: book = sheets.Book(io.BytesIO(raw))
         except SystemExit as e: raise Problem(str(e))
         except Exception: raise Problem("That file is not a copy of the ships spreadsheet. In Google Sheets choose File > Download > Microsoft Excel (.xlsx).")
-        was = self.settings.get("names", []); lost = []; names = list(book.ships) if names else None
+        was = self.settings.get("names", []); lost = []; moved = book.by_class and not self.book.by_class; names = list(book.ships) if names else None
         for n, s in self.book.ships.items():
             if not D.is_design(s) or n in book.ships or n in was: continue
             try: raw = D.write(raw, n, D.row(book, D.clean(book, D.from_ship(self.book, n))))
             except (Problem, KeyError): lost.append(n)
+        if moved and lost:                         # designs under the old prices cannot be built under the new ones
+            self.keep(os.path.join(HERE, "My ships (old rules).xlsx"), self.raw())
+            self.said = f"The ships now follow the new rules and prices. {', '.join(lost)} {'was' if len(lost) == 1 else 'were'} designed under the old ones, so {'it is' if len(lost) == 1 else 'they are'} no longer in the list. {'It is' if len(lost) == 1 else 'They are'} still in “My ships (old rules).xlsx”, in the viewer's app folder."; lost = []
         if lost: raise Problem(f"Your design {lost[0]} uses parts that spreadsheet does not have, so nothing was changed. Delete the design first if you no longer need it.")
         book = sheets.Book(io.BytesIO(raw)); self.keep(OWN, raw); self.book = book; self.remember(names=names, **what)
 
@@ -150,7 +157,7 @@ class App:
                 self.remember(link=None, names=None, sheet=None, when=None, direct=None); return "The viewer no longer follows the shared list. The ships it had stay here."
             if shared.kind(link) == "app": raw, sheet = shared.ask(link)
             else: raw, sheet = shared.download(link), link
-            if raw: self.install(raw, True, link=link, sheet=sheet, direct=True, when=time.time()); return ""
+            if raw: self.install(raw, True, link=link, sheet=sheet, direct=True, when=time.time()); return self.said
             self.remember(link=link, sheet=sheet, direct=False, names=[], when=None)
             return "That sheet is private, so the viewer cannot read it by itself. Use “Download the latest”, then load the file."
 
@@ -167,20 +174,27 @@ class App:
     def design(self, q):
         """A design worked out: statistics, price, and what sets it apart from the ship it is compared with."""
         b = self.book
-        if b.by_class: raise Problem("The ships spreadsheet in use prices upgrades by the class of the hull, which the designer cannot work out yet. Change a copy of the ship on the spreadsheet's Ships tab instead.")
+        if not b.by_class: raise Problem(OLD)
         if q.get("copy") is not None:
             if q["copy"] not in b.ships: raise Problem("That ship is no longer in the list.")
             d = D.from_ship(b, q["copy"])
             if not D.is_design(b.ships[q["copy"]]): d["source"] = d["name"]; d["name"] = ""; d["notes"] = ""
             elif not d["source"]: d["source"] = ""
         else: d = D.clean(b, q.get("design"))
-        s = D.row(b, d); base = q.get("base") if q.get("base") in b.ships else d["source"] or None; items = [dict(text=t if n == 1 else f"{n}x {t}", cost=c) for t, n, c in D.lines(b, d).values()]
-        return dict(design=d, ship=self.card(d["name"], s), items=items, hints=D.hints(b, d), base=base, was=self.card(base, b.ships[base]) if base else None, changes=D.changes(b, D.from_ship(b, base), d) if base else [], paste=D.to_paste(self.raw(), s))
+        s = D.row(b, d); base = q.get("base") if q.get("base") in b.ships else d["source"] or None; items = [dict(text=t if n == 1 else f"{n}x {t}", cost=round(c)) for t, n, c in D.lines(b, d).values()]
+        return dict(design=d, ship=self.card(d["name"], s), items=items, hints=D.hints(b, d), base=base, was=self.card(base, b.ships[base]) if base else None, changes=D.changes(b, D.from_ship(b, base), d) if base else [], options=D.options(b, d["hull"]), mounts=D.mounts(b, d), next=self.next_points(d), paste=D.to_paste(self.raw(), s))
+
+    def next_points(self, d):
+        """What one more hardpoint of each size would cost, given those the design has."""
+        now = D.extra_price(self.book, d["hull"], d["extra"], d["extras_in"]); add = lambda k: [n + (j == k) for j, n in enumerate(d["extra"])]
+        return [] if sum(d["extra"]) >= sheets.MOST_EXTRA else [round(D.extra_price(self.book, d["hull"], add(k), d["extras_in"]) - now) for k in range(len(d["extra"]))]
 
     def save_design(self, q):
         """Adds a design to the list, or replaces the one it was opened from. Goes to the shared list when there is one."""
         with self.changing:
-            b = self.book; d = D.clean(b, q.get("design")); name = d["name"]
+            b = self.book
+            if not b.by_class: raise Problem(OLD)
+            d = D.clean(b, q.get("design")); name = d["name"]
             if not 1 <= len(name) <= 60: raise Problem("Give the ship a name of up to 60 letters.")
             if name[0] in "=+-@'": raise Problem("Start the ship's name with a letter or a number.")
             old = next((n for n in b.ships if n.lower() == name.lower()), None)
@@ -255,7 +269,8 @@ class App:
                 row, gs = self.book.ship(base, next(iter(self.book.crews)), side, g, goal, len(S), made, change)
                 S.append(row); W += gs
                 names.append(name + (f" {k + 1}" if count > 1 else "") + (f" ({'AB'[side]})" if again else ""))
-            guns += self.book.gun_names(base, made) * count
+            called = self.book.gun_names(base, made) * count; at = [int(x[E.W_BAT]) for x in W[len(W) - len(called):]]
+            guns += [f"{n}, battery {k}" if len(set(at)) > 1 else n for n, k in zip(called, at)]
         if len(S) > MAX_SHIPS: raise Problem(f"A battle can have up to {MAX_SHIPS} ships.")
         for k in range(len(names)):                 # the same ship twice on one side still needs two names
             if names.count(names[k]) > 1:
@@ -287,6 +302,7 @@ class App:
 
     def compare(self, q):
         """A design and the ship it came from against the same opponents. Each row holds the numbers of its two battles."""
+        if not self.book.by_class: raise Problem(OLD)
         crew = q.get("crew"); one = lambda **k: dict(dict(crew=crew, goal="cripple"), **k); base = q.get("base"); foes = q.get("against") or []
         if base is not None and base not in self.book.ships: raise Problem("Pick a ship to compare with.")
         if len(foes) > 20: raise Problem("Pick up to 20 opponents.")
@@ -396,11 +412,11 @@ class Handler(BaseHTTPRequestHandler):
         if size > 20_000_000: self.close_connection = True; return self.send(413, dict(error="That file is too big."))
         raw = self.rfile.read(size)
         try:
-            if self.path == "/api/sheet": self.app.load(raw); return self.send(200, self.app.data())
-            if self.path == "/api/reset": self.app.reset(); return self.send(200, self.app.data())
+            if self.path == "/api/sheet": self.app.load(raw); return self.send(200, dict(self.app.data(), note=self.app.said))
+            if self.path == "/api/reset": self.app.reset(); return self.send(200, dict(self.app.data(), note=self.app.said))
             q = json.loads(raw or b"{}")
             if self.path == "/api/connect": note = self.app.connect(q.get("link")); return self.send(200, dict(self.app.data(), note=note))
-            if self.path == "/api/refresh": self.app.refresh(); return self.send(200, self.app.data())
+            if self.path == "/api/refresh": self.app.refresh(); return self.send(200, dict(self.app.data(), note=self.app.said))
             if self.path == "/api/design": return self.send(200, self.app.design(q))
             if self.path == "/api/design/save": note = self.app.save_design(q); return self.send(200, dict(self.app.data(), note=note))
             if self.path == "/api/design/delete": self.app.delete_design(q.get("name")); return self.send(200, self.app.data())

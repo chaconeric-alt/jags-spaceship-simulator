@@ -19,7 +19,7 @@ The viewer opens in your web browser but runs only on your computer. Keep the sm
 3. **Set the starting distance and the number of fights**, then run. One fight opens straight away. Several thousand give you win rates, fight lengths and tactics, and you can still watch any one of them.
 4. **Watch.** Step through by step, phase or round (arrow keys work too), or let it play. The combat log shows every roll and modifier. Click a line to go to that moment, tick "Whole fight" to read it all, or save it as text.
 
-**Start values:** 10 ticks apart, pilots at +2 Professional, an engineer at +2 Professional, gunners at +4 Professional.
+**Start values:** 6 ticks apart, pilots at +2 Professional, an engineer at +2 Professional, gunners at +4 Professional.
 
 Captains work out their own tactics unless you give orders. Each side tries plans against the other until neither gains by switching. That is the best the search found, not proof that nothing better exists, and differences under about 2 points are noise.
 
@@ -28,7 +28,7 @@ Captains work out their own tactics unless you give orders. Each side tries plan
 ![Designing a ship](docs/design.png)
 
 1. Open **Design a ship** and copy a ship from the list, or start from a bare hull.
-2. Click a part of the outline to change it: weaponry, engines, armor, shield, equipment or the hull itself. Prices follow the components book, and the Changes box lists what is different from the original and what each difference costs.
+2. Click a part of the outline to change it: a hardpoint, engines, armor, power field, equipment or the hull itself. Large ships show their batteries, with the size of each hardpoint. Prices follow the class of the hull, and the Changes box lists what is different from the original and what each difference costs.
 3. **Run the test** fights the design against the original, any other ship, or every standard opponent, and shows how the chance of winning changed. Change one thing at a time to see what that thing is worth.
 4. **Save to the list** adds the ship to the list and to a row of the ships spreadsheet. Ships that came with the list stay as they are; save your version under another name.
 
@@ -38,7 +38,7 @@ A group can keep its ships in one Google Sheet. The sheet's owner sets this up o
 
 Without the script, "Copy this ship into a spreadsheet by hand" on the design screen gives a row to paste into the Ships tab. To bring a sheet's ships into the viewer, download it as .xlsx and use **Load a ships spreadsheet**.
 
-The viewer keeps your ships in `My ships.xlsx`, inside its `app` folder on Windows. When you move to a new version, load that file into it.
+The viewer keeps your ships in `My ships.xlsx`, inside its `app` folder on Windows. When you move to a new version, load that file into it. Leave out a file from version 1.5 or earlier, because its designs have the old prices.
 
 ## Longer studies
 
@@ -48,17 +48,19 @@ The same engine runs from a terminal, for price tables and test batteries:
 |---|---|
 | `python simulate.py battle "Ships and Battle Setup.xlsx"` | Fights the battle on the Battle tab |
 | `python simulate.py watch "Ships and Battle Setup.xlsx"` | Prints one fight |
-| `python simulate.py price "Ships and Battle Setup.xlsx"` | Prices every weapon and upgrade on a Pinnace |
+| `python simulate.py price "Ships and Battle Setup.xlsx"` | Prices the weapons and upgrades of a ship's class, on a Pinnace unless you name a ship |
 | `python simulate.py rivals "Ships and Battle Setup.xlsx"` | Fights and flees every standard opponent |
-| `python simulate.py checks "Ships and Battle Setup.xlsx"` | Mirror matches, crew skill, electronic warfare, missiles, resisted attacks, escape, System Failure, boarding, ramming, breaking a grapple, larger ships, weapon classes and more |
+| `python simulate.py checks "docs/rebalance/Ships and Battle Setup, old rules.xlsx"` | For the old rules: mirror matches, crew skill, electronic warfare, missiles, resisted attacks, escape, System Failure, boarding, ramming, breaking a grapple, larger ships, weapon classes and more |
 
-Add `--ship "Night Raid"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. Add `--crew` to choose the crew for prices. The price table takes about an hour and the full set of checks several hours, longer still with very large ships. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
+Add `--ship "Stock Clipper"` to use another ship, `--only laser` to run part of a table, or `--fixed` for one plan all fight. Add `--crew` to choose the crew for prices. The price table takes about an hour and the full set of checks several hours, longer still with very large ships. Results go to the `results` folder. [How the studies work](docs/studies.md) explains the tactics search and the prices.
 
 **Goals:** "cripple" wins by disabling every enemy. "Cripple or run" may break off, and getting away is a draw. "Escape" wins by staying 11 ticks clear for 3 rounds. "Board" wins by crippling, or by grappling the enemy at 0 km, breaking in and taking the bridge, the security system and the computer.
 
-## The rebalance draft
+## The rules and numbers in use
 
-`Rebalance draft.xlsx` holds a proposed set of hulls, weapons and prices with hardpoint sizes, missile packs, torpedoes and point defense. Open it with **Load a ships spreadsheet** to try it. It has one stock ship for each hull, with the standard autocannon in every hardpoint, to copy and vary. Nothing in it changes the usual ships. Its Changes tab lists what differs from the first version, which is kept as [the original numbers](docs/rebalance/Rebalance%20draft,%20original%20numbers.xlsx). [What the draft rules do](docs/studies.md#draft-rules-converging-courses-hardpoint-sizes-and-missile-packs) lists them. Tick **Converging courses** under the ships to use its time rule with any ships.
+`Ships and Battle Setup.xlsx` has one stock ship for each hull, with standard autocannons in every hardpoint, to copy and vary. Hulls, weapons and upgrades are priced by class. Fights start 6 ticks apart, and a ship is out once its disruption adds up to 16. [How the studies work](docs/studies.md#hardpoints-batteries-and-pace) explains hardpoint sizes, batteries, split guns and the rest.
+
+Version 1.5 and earlier used other ships, prices and rules. The viewer still fights battles from a spreadsheet of that kind, but the designer does not use its prices. The old spreadsheet and the drafts in between are in [docs/rebalance](docs/rebalance).
 
 ## Files
 

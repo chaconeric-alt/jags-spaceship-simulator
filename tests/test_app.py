@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import app, engine as E, story, tactics as T
 
 A = app.App()
+OLD = os.path.join(app.HERE, "docs", "rebalance", "Ships and Battle Setup, old rules.xlsx")
 CREW = A.data()["crews"][0]
 
 
@@ -24,8 +25,8 @@ def random_plans(S, W, G, forced, many=10):
     return np.stack(plans)
 
 
-BATTLES = [([ship("The Last Minute")], [ship("Night Raid")]), ([ship("Easy Does It", goal="run")], [ship("Bubblenaut", 2)]),
-           ([ship("Butterfly Bullet", engineer=False)], [ship("Proxima Raider", 3)]), ([ship("Malice Maybe", goal="board")], [ship("Bananarama", goal="escape")])]
+BATTLES = [([ship("Armored Pinnace")], [ship("Laser Pinnace")]), ([ship("Stock Schooner", goal="run")], [ship("Stock Pinnace", 2)]),
+           ([ship("Stock Pinnace", engineer=False)], [ship("Stock Drekar", 3)]), ([ship("Stock Man-o-War", goal="board")], [ship("Stock Clipper", 2, goal="escape"), ship("Stock Galleon")])]
 
 
 @pytest.mark.parametrize("a,b", BATTLES)
@@ -53,10 +54,10 @@ def test_steps_match_the_engine_with_resisted_attacks(a, b):
     """The same check with every ship's first gun turned into a resisted attack, strong enough to work most of the time."""
     S, W, G, names, guns, forced = A.arrays(a, b, {}); seen = set()
     S[:, E.CAPT] = 4; S[:, E.CAPT_LV] = 2; S[:, E.SUITE] = 1; S[0, E.JAMMER] = 1; S[:, E.FLARES] = 1; S[0, E.ASST] = 4; S[0, E.ASST_LV] = 2; S[-1, E.FIREWALL] = 1
-    tubes = W[W[:, E.W_LAUNCH] == 1, E.W_SHIP]; S[tubes, E.PARASITES] = 2
+    strong = 5 * S[:, E.DP].max()
     first = [int(np.flatnonzero(W[:, E.W_SHIP] == i)[0]) for i in range(len(S))]
     for k, kind in enumerate(KINDS):
-        for n, w in enumerate(first): W[w, [E.W_EFFECT, E.W_INT, E.W_LAUNCH, E.W_KM, E.W_REACH]] = KINDS[(k + n) % 7], 9000, 0, 500, 900 if KINDS[(k + n) % 7] == E.R_HARPOON else 3000
+        for n, w in enumerate(first): W[w, [E.W_EFFECT, E.W_INT, E.W_LAUNCH, E.W_KM, E.W_REACH]] = KINDS[(k + n) % 7], strong, 0, 500, 900 if KINDS[(k + n) % 7] == E.R_HARPOON else 3000
         plans = random_plans(S, W, G, forced); teller = story.Story(S, W, G, names, guns)
         for f in range(25):
             t = teller.tell(31 + f, plans[f % len(plans)])
@@ -68,7 +69,7 @@ def test_steps_match_the_engine_with_resisted_attacks(a, b):
 
 
 def test_no_engineer_never_repairs():
-    S, W, G, names, guns, forced = A.arrays([ship("The Last Minute", engineer=False)], [ship("Night Raid")], {})
+    S, W, G, names, guns, forced = A.arrays([ship("Stock Pinnace", engineer=False)], [ship("Armored Pinnace")], {})
     p = random_plans(S, W, G, forced, 1)[0]
     for f in range(50):
         for s in story.Story(S, W, G, names, guns).tell(f, p)["steps"]:
@@ -88,7 +89,7 @@ def call(url, body=None, **headers):
 
 
 def test_run_and_watch(site):
-    job = call(site + "/api/run", dict(mode="spread", a=[ship("The Last Minute")], b=[ship("Proxima Raider"), ship("Night Raid")], fights=200, adaptive=False, seed=5))
+    job = call(site + "/api/run", dict(mode="spread", a=[ship("Stock Pinnace")], b=[ship("Stock Drekar"), ship("Armored Pinnace")], fights=200, adaptive=False, seed=5))
     while job["state"] in ("waiting", "running"): time.sleep(.2); job = call(f"{site}/api/job/{job['id']}")
     assert job["state"] == "done" and len(job["results"]) == 2
     for k, r in enumerate(job["results"]):
@@ -98,7 +99,7 @@ def test_run_and_watch(site):
 
 
 def test_mistakes_are_explained(site):
-    for body in (dict(a=[], b=[]), dict(a=[ship("Nope")], b=[ship("Night Raid")]), dict(a=[ship("Night Raid", 99)], b=[ship("Night Raid")])):
+    for body in (dict(a=[], b=[]), dict(a=[ship("Nope")], b=[ship("Armored Pinnace")]), dict(a=[ship("Armored Pinnace", 99)], b=[ship("Armored Pinnace")])):
         with pytest.raises(urllib.error.HTTPError) as e: call(site + "/api/run", body)
         assert e.value.code == 400
 
@@ -109,17 +110,27 @@ def test_other_websites_are_refused(site):
 
 
 def test_converging_courses_tick_box():
-    a, b = [ship("The Last Minute")], [ship("Night Raid")]; rules = lambda **k: A.arrays(a, b, k)[2][[E.G_LINE, E.G_TRACK]].tolist()
-    assert rules() == [0, 0] and rules(converge=False) == [0, 0] and rules(converge=True) == [3, 3] and A.data()["converge"] is False and A.data()["pace"] == ""
+    a, b = [ship("Stock Pinnace")], [ship("Armored Pinnace")]; rules = lambda **k: A.arrays(a, b, k)[2][[E.G_LINE, E.G_TRACK]].tolist()
+    assert rules() == [0, 0] and rules(converge=False) == [0, 0] and rules(converge=True) == [3, 3] and A.data()["converge"] is False
 
 
-def test_the_rebalance_draft_loads():
+def test_the_page_says_which_pace_rules_are_on():
+    d = A.data(); assert d["start"] == 6 and "adds up to 16" in d["pace"] and "gives up" not in d["pace"] and "several batteries" in d["pace"] and not any(s["problems"] for s in d["ships"])
+    A.book.rules["Fleets give up from this many ships"] = 3
+    try: assert "3 or more ships" in A.pace()
+    finally: del A.book.rules["Fleets give up from this many ships"]
+
+
+def test_guns_are_named_with_their_battery():
+    _, W, _, _, guns, _ = A.arrays([ship("Stock Galleon")], [ship("Stock Clipper", 2)], {})
+    assert guns[0] == "Autocannon E, battery 1" and guns[10] == "Autocannon C, battery 3" and guns[11] == "Autocannon D" and len(guns) == len(W)
+
+
+def test_a_sheet_with_the_old_rules_still_fights():
     old = A.book
     try:
-        A.book = app.sheets.Book(os.path.join(app.HERE, "Rebalance draft.xlsx")); d = A.data()
-        assert d["converge"] is False and not any(s["problems"] for s in d["ships"])
-        assert d["start"] == 6 and "adds up to 16" in d["pace"] and "gives up" not in d["pace"]
-        A.book.rules["Fleets give up from this many ships"] = 3; assert "3 or more ships" in A.pace()
-        assert A.arrays([ship("Stock Drekar", 2)], [ship("Stock Pinnace")], dict(converge=True))[2][E.G_LINE] == 3
-        with pytest.raises(app.Problem, match="designer"): A.design(dict(copy="Stock Pinnace"))
+        A.book = app.sheets.Book(OLD); d = A.data(); assert d["parts"] is None and d["start"] == 10 and d["pace"] == "" and len(d["ships"]) == 23
+        S, W, G, names, guns, forced = A.arrays([ship("The Last Minute")], [ship("Night Raid")], {}); assert story.Story(S, W, G, names, guns).tell(1, T.Match(S, W, G, forced, 1).start_plan())["problems"] == []
+        for f in (lambda: A.design(dict(copy="Night Raid")), lambda: A.save_design({})):
+            with pytest.raises(app.Problem, match="old rules"): f()
     finally: A.book = old
