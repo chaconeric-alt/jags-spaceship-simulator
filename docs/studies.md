@@ -61,6 +61,30 @@ A ship carries 10 burns of fuel. One has gone on getting up to speed, so a fight
 
 The Rules tab can change the fuel and the limit too.
 
+## Trial rules
+
+These are proposals, not rules. They are off unless "Trial rules" is ticked at the bottom of the viewer's set-up screen. They need no change to the spreadsheet, and nothing about them is saved in it. `trial.py` holds the numbers. With the switch off, fights come out exactly as in version 1.14.
+
+Prices are for a Pinnace. Other classes pay in the same steps as for a stealth hull: half for light craft, double for a Sloop, and so on. The win rates come from an earlier trial version, with Pinnaces starting 6 ticks apart, 8,000 fights each and mostly one search for tactics. Read them as rough, give or take a few points. They were not run against ships of other sizes, apart from the crews.
+
+| Trial rule | Price | What it does | How it tested |
+|---|---|---|---|
+| Deep Stealth | $500, plus a stealth hull | For 8 REA the sensor operator goes dark if the roll is made. The power field drops. Only an enemy sensor roll made by as much sees the ship. Not during a Hard Burn, or with an enemy within a tick. Firing gives it away for that round and the next. A missile loses the ship if its launcher cannot see it. Two unseen rounds in a row are enough to get away | 0 to 3 points more in gun fights, 38% instead of 13% against missile packs, 69% instead of 65% when running |
+| Depth charges | $300, and $30 each | Dropped up to 6 ticks away where a hidden ship was last seen. They go off after a round for every 3 ticks, light up everything within a tick and do no damage | No effect that could be measured |
+| Polymer shell | $400 | Buffer Points worth 30% of the ship's DP, and -1 to each maneuver limit until they are gone | |
+| Defense radar | $300 | For 5 REA, the sensor operator's level is added to shots at missiles and fighters, for friends in the same tick too | 34% instead of 22% against torpedoes |
+| Data link | free | Hands a Sensor Suite or ECM result to a friend in the same tick | No effect that could be measured |
+| Spread fire | free | Autocannons only: +3 to hit, 40% damage, no aiming | |
+| Burst cannon | $1,800 | 160 damage, one shot, -1 for each 1,000 km and another -4 for each tick past 3 | |
+| Plasma bloom | $1,450 | 2,400 Impact damage to every ship in a tick up to 3 away, friends too, with no roll to hit. Destroys each missile there on 1 or 2 on 1d6 | About as good as an autocannon in duels, weak against groups |
+| Strange matter torpedo | $2,350 | Half a torpedo's damage, and a fire of a quarter of it until the engineer puts it out | |
+| Grenade launcher | $1,450 | A mortar with six shells at half damage | |
+| Fighter | $2,500 | 300 DP and one 60-damage gun. Its pilot has a pool of Evasion points equal to their skill bonus for the whole battle, and spends them to turn hits into misses. No torpedoes: every version with them was too strong in groups | 3 beat a Drekar 56% of the time and 4 beat a Pinnace 43%, both for a little less money. But 5 beat a Pinnace 79%, at about even money, so the price is probably too low for larger groups |
+
+Surprise always falls on side B. The attacker's share of wins between equal ships with autocannons went from 49% when both are ready to 60% (Surprised), 68% (Major), 85% (Critical) and 99% (Catastrophic). Coming from both sides gave no advantage of its own.
+
+The five trial crews run from Everyday to Elite. Each beat the one below it in 70% to 93% of fights, on ships from Drekar to Galleon.
+
 ## Electronic warfare
 
 A sensor operator makes one roll a round, and each job costs REA. Running the Sensor Suite or ECM costs 8, as the rulebook says, so most operators can run only one of them. Running a jammer, launching a decoy, firing a flare or turning ECM on a missile costs 5. Captains choose which jobs to pay for. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.

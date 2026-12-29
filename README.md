@@ -19,6 +19,8 @@ The viewer opens in your web browser but runs only on your computer. Keep the sm
 3. **Set the starting distance and the number of fights**, then run. One fight opens straight away. Several thousand give you win rates, fight lengths and tactics, and you can still watch any one of them.
 4. **Watch.** Step through by step, phase or round (arrow keys work too), or let it play. The combat log shows every roll and modifier. Click a line to go to that moment, tick "Whole fight" to read it all, or save it as text.
 
+**Trial rules.** Tick "Trial rules" at the bottom of the set-up screen to try gear, weapons, a fighter, crews and surprise attacks that are proposed but not official. Each ship then gets a box of trial gear, with prices. They work with any ships spreadsheet and change nothing in it. [What each one does and how it tested](docs/studies.md#trial-rules).
+
 **Start values:** 6 ticks apart, pilots at +2 Professional, an engineer at +2 Professional, gunners at +4 Professional.
 
 Captains work out their own tactics unless you give orders. Each side tries plans against the other until neither gains by switching. That is the best the search found, not proof that nothing better exists, and differences under about 2 points are noise.
@@ -64,4 +66,4 @@ Version 1.5 and earlier used other ships, prices and rules. The viewer still fig
 
 ## Files
 
-`engine.py` has the combat rules, `tactics.py` the search for tactics, `story.py` turns a fight into steps, `sheets.py` reads the spreadsheet, `design.py` works out designs and writes them to it, `shared.py` talks to a shared Google Sheet, and `app.py` with `ui` is the viewer. To check the rules against the rulebook's examples, run `pip install pytest`, then `python -m pytest tests`.
+`engine.py` has the combat rules, `tactics.py` the search for tactics, `story.py` turns a fight into steps, `sheets.py` reads the spreadsheet, `design.py` works out designs and writes them to it, `shared.py` talks to a shared Google Sheet, `trial.py` has the trial rules, and `app.py` with `ui` is the viewer. To check the rules against the rulebook's examples, run `pip install pytest`, then `python -m pytest tests`.

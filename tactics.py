@@ -59,18 +59,21 @@ def options(S, W, group):
             E.P_GAMBLE: [E.LAST_RESORT, E.NO_GAMBLE, E.GAMBLE_EARLY],
             E.P_REBOOT: [E.REBOOT_FIRST, E.MEND_FIRST, E.NO_REBOOT] if s[E.ENG_LV] else [E.REBOOT_FIRST],
             E.P_BURN: list(range(len(E.BURN_AT))) if burns else [0],
+            E.P_SPREAD: [-99, -5, -3, -1, 1, 3, 99] if len(mine) and mine[:, E.W_SPREAD].any() else [-99],
+            E.P_STYLE: [0, 1, 2] if s[E.DARK] else [0],
+            E.P_GIVE: [0, 1] if s[E.LINK] else [0],
             E.P_PART: [E.AT_HULL, E.AT_PART] if len(mine) and S[S[:, E.SIDE] != s[E.SIDE], E.EXPOSE].any() else [E.AT_HULL]}
 
 
 def sensor_jobs(s, missiles, virus=False, G=E.DEFAULT_SETTINGS):
     """The sets of jobs a sensor operator has the REA for. Doing less is only an option if the REA or a decoy may be better saved.
     Clearing a virus comes first and only costs REA while there is one, so it can go with any set."""
-    jobs = [j for j, c in ((E.J_SUITE, E.SUITE), (E.J_ECM, E.ECM), (E.J_JAM, E.JAMMER), (E.J_DECOY, E.DECOYS)) if s[c]]
+    jobs = [j for j, c in ((E.J_SUITE, E.SUITE), (E.J_ECM, E.ECM), (E.J_JAM, E.JAMMER), (E.J_DECOY, E.DECOYS), (E.J_RADAR, E.RADAR), (E.J_DARK, E.DARK)) if s[c]]
     room = (s[E.PILOT_REA] - 5) // 5 * 5 if s[E.SOLO] else s[E.SENS_REA]
     cost = lambda m: sum(E.job_cost(j, G) for j in jobs if m & j)
     sets = [m for m in (sum(j for k, j in enumerate(jobs) if n >> k & 1) for n in range(1 << len(jobs))) if cost(m) <= room]
     full = [m for m in sets if not any(m & j == 0 and m | j in sets for j in jobs)]
-    less = s[E.SOLO] or (missiles and (s[E.FLARES] or s[E.ECM]))
+    less = s[E.SOLO] or s[E.DARK] or (missiles and (s[E.FLARES] or s[E.ECM]))
     keep = [m for m in sets if less or m in full or (not m & E.J_DECOY and m | E.J_DECOY in full)]
     keep.sort(key=lambda m: (-bin(m).count("1"), m))
     return [m + v for v in ((E.J_PURGE, 0) if virus else (0,)) for m in keep or [0]]
@@ -205,7 +208,7 @@ class Match:
                     changed |= attempt(cands)
                     changed |= attempt(shuffled(g, b, 40, 3))
                     for x in (E.P_RESERVE, E.P_GUN, E.P_ENG, E.P_MIN, E.P_RUN, E.P_PD, E.P_FIX,
-                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE, E.P_TOUCH):
+                              E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE, E.P_TOUCH, E.P_SPREAD, E.P_STYLE, E.P_GIVE):
                         cands = []
                         for v in o[x]:
                             for at in o[E.P_BURN] if x == E.P_ENG and v == E.E_BURN else (None,):      # a Hard Burn is judged with when to make it
@@ -285,7 +288,7 @@ CAPTAIN = ("pilot", "engineer", "first shot", "sensors")
 SIT = ("Even", "Enemy disrupted", "Disrupted")
 
 
-JOBS = ((E.J_SUITE, "sensor suite"), (E.J_ECM, "ECM"), (E.J_JAM, "jammer"), (E.J_DECOY, "decoys"), (E.J_PURGE, "virus removal"))
+JOBS = ((E.J_SUITE, "sensor suite"), (E.J_ECM, "ECM"), (E.J_JAM, "jammer"), (E.J_DECOY, "decoys"), (E.J_PURGE, "virus removal"), (E.J_RADAR, "defense radar"), (E.J_DARK, "Deep Stealth"))
 
 
 def orders(row, captain=False, sensors=False):
@@ -307,13 +310,19 @@ def orders(row, captain=False, sensors=False):
     if row[E.P_PART]: t += ", aim at the exposed component"
     if row[E.P_GAMBLE] != E.LAST_RESORT: t += (", never gamble on System Failure", "", ", gamble on System Failure from 8 disruption")[row[E.P_GAMBLE]]
     if row[E.P_REBOOT]: t += ("", ", repair before restarting systems", ", never restart systems")[row[E.P_REBOOT]]
-    if sensors or row[E.P_SENSE] & E.J_PURGE: t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
+    if row[E.P_SPREAD] > -99: t += ", spread fire" + (f" at {row[E.P_SPREAD]:+d} or worse" if row[E.P_SPREAD] < 99 else "")
+    if row[E.P_STYLE]: t += ("", ", fire one round and hide the next", ", hold fire to stay hidden")[row[E.P_STYLE]]
+    if row[E.P_GIVE]: t += ", share sensors with a friend"
+    if sensors or row[E.P_SENSE] & (E.J_PURGE | E.J_DARK | E.J_RADAR): t += ", sensor operator runs " + (" and ".join(n for j, n in JOBS if row[E.P_SENSE] & j) or "nothing")
     return t
+
+
+FITTED = [E.SUITE, E.ECM, E.JAMMER, E.DECOYS, E.RADAR, E.DARK]      # what the sensor operator can be busy with
 
 
 def describe(S, plan, group, sits):
     """The plan in words; one line when it never changes."""
-    ship = S[S[:, E.GROUP] == group][0]; choice = np.count_nonzero(ship[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]]) > 1 or ship[E.SOLO] and ship[[E.SUITE, E.ECM, E.JAMMER, E.DECOYS]].any()
+    ship = S[S[:, E.GROUP] == group][0]; choice = np.count_nonzero(ship[FITTED]) > 1 or ship[E.SOLO] and ship[FITTED].any()
     rows = [(s, orders(plan[group, s], ship[E.CAPT_LV] > 0, choice)) for s in sits]
     if len({t for _, t in rows}) == 1: return rows[0][1]
     name = lambda s: SIT[s % 3] + (" + recharging" if s // 3 % 2 else "") + (" + enemy recharging" if s >= 6 else "")
