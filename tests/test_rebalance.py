@@ -262,7 +262,7 @@ def test_every_class_has_the_extra_gear():
     for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance", "Spinal Rail Cannon", "Missile Tube", "Missile", "Rocket", "Parasite"):
         rows = [BOOK.weapons[f"{w} {z}"] for z in "ABCDEFG"]; assert [BOOK.size(r) for r in rows] == list(range(-1, 6)) and all(a["Price"] < b["Price"] for a, b in zip(rows, rows[1:]))
     ws = openpyxl.load_workbook(SHEET)["Ships"]; head = [c.value for c in ws[2]]; f = ws.cell(3, head.index("Upgrades $") + 1).value
-    for c in head[head.index("Notes") + 1:-1]: assert f"{openpyxl.utils.get_column_letter(head.index(c) + 1)}3" in f, c      # each column is in the price
+    for c in head[head.index("Notes") + 1:]: assert c == "Other cost" or f"{openpyxl.utils.get_column_letter(head.index(c) + 1)}3" in f, c      # each column is in the price
 
 
 def test_filling_hardpoints():

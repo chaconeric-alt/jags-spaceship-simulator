@@ -8,7 +8,8 @@ captain helps, when to launch missiles, which missiles are worth a flare, and wh
 flying alone saves REA to dodge, which jobs the sensor operator spends REA on, when the
 engineer breaks the ship free of a tractor beam, a harpoon or an EMP, whether to ram or board an
 enemy at 0 km, when to gamble on a System Failure roll, when to restart a failed system, and
-whether to aim at an exposed component.
+whether to aim at an exposed component. A captain who orders Hard Burns also picks how far off the
+wanted range is worth one, since the fuel only allows a few.
 A fixed plan uses the same orders all fight. An adaptive plan has separate orders for each
 situation (even, enemy disrupted, I am disrupted, and weapons recharging on either side),
 and the captain re-reads the situation every round.
@@ -29,10 +30,11 @@ def options(S, W, group):
     """What each order may be set to for one group of ships."""
     i = int(np.flatnonzero(S[:, E.GROUP] == group)[0]); s = S[i]
     mine = W[W[:, E.W_SHIP] == i]
-    eng = [E.E_BOOST, E.E_NONE]
+    eng = [E.E_BOOST, E.E_NONE]; burns = bool(s[E.ENG_LV]) and not s[E.STATION]
     if s[E.FLYWHEEL]: eng += [E.E_FLY, E.E_FLY2]
     if s[E.RECHARGE] and s[E.FIELD]: eng.append(E.E_SHIELD)
     if s[E.CAPACITOR] and mine[:, E.W_ENERGY].any(): eng.append(E.E_WEAPON)
+    if burns: eng.append(E.E_BURN)
     rof2 = len(mine) and mine[:, E.W_ROF].max() > 1 and mine[:, E.W_REA].max() >= 10
     foe = W[np.isin(W[:, E.W_SHIP], np.flatnonzero(S[:, E.SIDE] != s[E.SIDE]))]
     hits = lambda *kinds: bool(len(foe)) and bool(np.isin(foe[:, E.W_EFFECT], kinds).any())
@@ -56,6 +58,7 @@ def options(S, W, group):
             E.P_TOUCH: ([E.GRAPPLE_ON, E.GRAPPLE_TIGHT] if s[E.GOAL] == E.BOARD else []) + [E.KEEP_CLEAR, E.RAM],
             E.P_GAMBLE: [E.LAST_RESORT, E.NO_GAMBLE, E.GAMBLE_EARLY],
             E.P_REBOOT: [E.REBOOT_FIRST, E.MEND_FIRST, E.NO_REBOOT] if s[E.ENG_LV] else [E.REBOOT_FIRST],
+            E.P_BURN: list(range(len(E.BURN_AT))) if burns else [0],
             E.P_PART: [E.AT_HULL, E.AT_PART] if len(mine) and S[S[:, E.SIDE] != s[E.SIDE], E.EXPOSE].any() else [E.AT_HULL]}
 
 
@@ -94,6 +97,8 @@ class Match:
         self.opts = [options(S, W, g) for g in range(self.n_groups)]
         if not self.G[E.G_GAMBLE]:            # with nothing to gamble on, nothing to restart either, unless a component can be shot away
             for o in self.opts: o[E.P_GAMBLE] = [E.NO_GAMBLE]; o[E.P_REBOOT] = [E.REBOOT_FIRST]
+        if not self.G[E.G_ATTACK] and not np.isin(S[:, E.GOAL], (E.ESCAPE, E.CRIPPLE_OR_RUN)).any():      # nobody to chase, so nothing to burn for
+            for o in self.opts: o[E.P_ENG] = [v for v in o[E.P_ENG] if v != E.E_BURN]; o[E.P_BURN] = [0]
         for g, f in self.forced.items():
             for o, v in f.items(): self.opts[g][o] = [v]
         self.sits = situations(S, W)
@@ -203,8 +208,10 @@ class Match:
                               E.P_CAPT, E.P_LAUNCH, E.P_FLARE, E.P_SOLO, E.P_SENSE, E.P_FREE, E.P_TOUCH):
                         cands = []
                         for v in o[x]:
-                            c = best.copy(); c[g, b, x] = v
-                            if (c != best).any(): cands.append(c)
+                            for at in o[E.P_BURN] if x == E.P_ENG and v == E.E_BURN else (None,):      # a Hard Burn is judged with when to make it
+                                c = best.copy(); c[g, b, x] = v
+                                if at is not None: c[g, b, E.P_BURN] = at
+                                if (c != best).any(): cands.append(c)
                         changed |= attempt(cands)
                 for x in (E.P_GAMBLE, E.P_REBOOT, E.P_PART):      # these hardly depend on the situation, so one choice serves for all
                     cands = []
@@ -286,6 +293,7 @@ def orders(row, captain=False, sensors=False):
     if row[E.P_RESERVE]: t += f", keep {row[E.P_RESERVE]} SP"
     if row[E.P_GUN]: t += ", aim"
     t += f", {ENGINEER[row[E.P_ENG]]}"
+    if row[E.P_ENG] == E.E_BURN: t += f" when {E.BURN_AT[row[E.P_BURN]]} or more ticks off that range"
     if row[E.P_MIN] > -10: t += f", slow weapons at {row[E.P_MIN]:+d} or better"
     if row[E.P_RUN] < E.NEVER: t += f", run once {row[E.P_RUN]}% of DP is lost"
     if row[E.P_PD]: t += ", ignore missiles" if row[E.P_PD] > 10**6 else ", shoot down big missiles only"

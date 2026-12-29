@@ -18,10 +18,11 @@ BATTLES = ["Battle ID", "Run at", "Battle name", "Side A", "Side B", "Side A pri
            "Side A wins", "Side B wins", "Escapes", "No result", "Side A win %", "Side B win %", "Margin of error",
            "Average rounds", "Side A DP lost %", "Side B DP lost %", "Starting distance", "Seed", "Simulator version", "Notes",
            "Draw %", "Median rounds", "Middle 80% of fights", "Reached boarding range %", "How fights ended"]
+BURNS = ["Hard Burns", "Went past the Hard Burn limit %", "Ended with no fuel %"]
 CONTACT = ["Blew up %", "System Failure rolls", "Fires", "Rams", "Grapples that held"]
 SHIPS = ["Battle ID", "Side", "Ship", "How many", "Setup", "Crew", "Range held", "Posture", "Engineer", "Survived %",
          "Shots fired", "Hit %", "Damage dealt", "Damage taken", "Average range", "First disrupted",
-         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns", "Rockets fired", "Flares used", "Nitro used", "Decoys used", "Resisted attacks that took hold", *CONTACT]
+         "Missiles fired", "Missile hit %", "Broke off %", "Fuel burns", "Rockets fired", "Flares used", "Nitro used", "Decoys used", "Resisted attacks that took hold", *CONTACT, *BURNS]
 
 
 def save(name, head, rows):
@@ -53,6 +54,9 @@ def contact(o, n):
     return [round(float(o[E.O_BLOWN] / n), 4)] + [round(float(o[c] / n), 2) for c in (E.O_GAMBLE, E.O_FIRE, E.O_RAM, E.O_DOCK)]
 
 
+def burned(o, n): return [round(float(o[E.O_BURN] / n), 2), round(float(o[E.O_PUSH] / n), 3), round(float(o[E.O_DRY] / n), 3)]
+
+
 def ended(r):
     """How the fights ended, in words."""
     none, a, b, ran, away, boarded, parted, both, gave_up = (int(x) for x in r["wins"])
@@ -65,7 +69,7 @@ def setup_text(s):
     guns = [f"{sheets.num(s.get('Qty' + x), 1)}x {s[f'Weapon {k}']}" for k, x in ((1, ""), (2, "#2"), (3, "#3"), (4, "#4")) if s.get(f"Weapon {k}")]
     extra = [k for k in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System") if s.get(k) == "Yes"]
     extra += [f"{k} {sheets.num(s[k]):+d}" for k in ("Move +", "Off +", "Def +") if sheets.num(s.get(k))]
-    extra += [f"{sheets.num(s[k])} {k.lower()}" for k in ("Missiles carried", "Rockets carried", "Nitro charges", "Decoys carried", "Parasites carried", "Marines") if sheets.num(s.get(k))]
+    extra += [f"{sheets.num(s[k])} {k.lower()}" for k in ("Missiles carried", "Rockets carried", "Nitro charges", "Extra fuel", "Decoys carried", "Parasites carried", "Marines") if sheets.num(s.get(k))]
     if sheets.num(s.get("ECM level")): extra.append(f"ECM {sheets.num(s['ECM level'])}")
     if sheets.num(s.get("Jammer level")): extra.append(f"Jammer {sheets.num(s['Jammer level'])}")
     armor = f"{s['Armor']} armor" + (f", {s['Shield']} shield" if s.get("Shield") not in (None, "None") else "")
@@ -109,7 +113,7 @@ def battle(book, args, roster=None, name=None, notes=""):
                           round(o[E.O_DR] / o[E.O_DN], 1) if o[E.O_DN] else "",
                           round(o[E.O_LAUNCH] / n / c, 2), round(o[E.O_MHIT] / o[E.O_LAUNCH], 3) if o[E.O_LAUNCH] else "", round(o[E.O_RAN] / n / c, 3), round(o[E.O_FUEL] / n / c, 2),
                           round(o[E.O_ROCKET] / n / c, 2), round(o[E.O_FLARE] / n / c, 2), round(o[E.O_NITRO] / n / c, 2), round(o[E.O_DECOY] / n / c, 2), round(o[E.O_AFFECT] / n / c, 2),
-                          *contact(o, n * c)])
+                          *contact(o, n * c), *burned(o, n * c)])
     print(f"\n{side('A')}  v  {side('B')}   ({n:,} fights, seed {seed})")
     print(f"  Side A wins {a / n:.1%}, side B wins {b / n:.1%}, draw {(none + ran) / n:.1%}; give or take {moe:.1%}")
     print(f"  Half the fights end by round {lasted(r, .5)}, and the middle 80% last {lasted(r, .1)} to {lasted(r, .9)} rounds")
@@ -275,7 +279,7 @@ CHECK = ["Test", "Side A", "Side B", "Side A win %", "Side B win %", "Draw %", "
          "How fights ended", "Fuel burns, side A", "Fuel burns, side B",
          *(f"{what}, side {k}" for k in "AB" for what in ("Nitro used", "Missiles used", "Rockets used", "Flares used", "DP lost %")),
          *(f"{what}, side {k}" for k in "AB" for what in ("Decoys used", "Missiles blinded by ECM")),
-         *(f"Resisted attacks that took hold, side {k}" for k in "AB"), *(f"{what}, side {k}" for k in "AB" for what in CONTACT)]
+         *(f"Resisted attacks that took hold, side {k}" for k in "AB"), *(f"{what}, side {k}" for k in "AB" for what in CONTACT), *(f"{what}, side {k}" for k in "AB" for what in BURNS)]
 
 
 def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **settings):
@@ -296,6 +300,7 @@ def run_check(book, args, test, na, a, nb, b, file="checks.csv", orders=None, **
     row += [round(r["out"][m.S[:, E.SIDE] == k, c].sum() / n, 2) for k in (0, 1) for c in (E.O_DECOY, E.O_SOFT)]
     row += [round(r["out"][m.S[:, E.SIDE] == k, E.O_AFFECT].sum() / n, 2) for k in (0, 1)]
     for k in (0, 1): row += contact(r["out"][m.S[:, E.SIDE] == k].sum(0), n)
+    for k in (0, 1): row += burned(r["out"][m.S[:, E.SIDE] == k].sum(0), n * int((m.S[:, E.SIDE] == k).sum()))
     print(f"  {test:18} {na + ' v ' + nb:66} A {row[3]:6.1%}  B {row[4]:6.1%}  draw {row[5]:6.1%}  rounds {row[6]:5.1f} (half by {row[7]})", flush=True)
     save(file, CHECK, [row])
     if file == "rivals.csv":

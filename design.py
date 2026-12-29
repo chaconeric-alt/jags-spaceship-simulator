@@ -12,7 +12,7 @@ LEVELS = {"armor": ("Armor level", "Armor"), "shield": ("Field level", "Power fi
 GEAR = {"suite": ("Suite", "Sensor suite"), "screen": ("Screen", "Missile screen"),
         **{f: (n, n) for f, n in dict(recharge="Shield Recharge", stealth="Stealth Hull", flywheel="Flywheel", capacitor="Capacitor", canister="Flare Canister", drone="Search Drone", firewall="Computer Firewall", slick="Anti-Grapple",
                                       shielding="EMP Shielding", grappler="Aggressive Grappler", penetrator="Boarding Penetrator", guard="Security System").items()}}
-EACH = {"nitro": ("Nitro charges", "Nitro charge", 99), "missiles": ("Missiles carried", "Missile", 999), "rockets": ("Rockets carried", "Rocket", 999), "parasites": ("Parasites carried", "Parasite", 999),
+EACH = {"nitro": ("Nitro charges", "Nitro charge", 99), "fuel": ("Extra fuel", "Extra fuel", 99), "missiles": ("Missiles carried", "Missile", 999), "rockets": ("Rockets carried", "Rocket", 999), "parasites": ("Parasites carried", "Parasite", 999),
         "flares": ("Flares carried", "Flare", 999), "decoys": ("Decoys carried", "Decoy", 999), "marines": ("Marines", "Marine", 99)}      # bought one by one; the last number is the most the page takes
 EXTRA = ("Extra hardpoints (battery 0)", *(f"Extra hardpoints, {d} smaller" for d in sheets.SMALLER))      # by how many sizes smaller than the hull's own
 ARMORS = ("Standard", "Hex-Grid", "Military")
@@ -207,7 +207,7 @@ def lines(book, d):
     for f in GEAR:
         if d[f]: out[f] = (named[f]["name"], 1, named[f]["price"])
     for f, (_, n, _) in EACH.items():
-        if d[f]: out[f] = (plural(d[f], n), 1, d[f] * price(book, hull, n))
+        if d[f]: out[f] = (f"{d[f]} extra fuel" if f == "fuel" else plural(d[f], n), 1, d[f] * price(book, hull, n))
     for f, (what, cost) in extras(book, d).items():
         if d[f]: out[f] = (what, 1, cost)
     if d["other"]: out["other"] = ("Other cost", 1, d["other"])
