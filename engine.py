@@ -15,7 +15,7 @@ except ImportError:  # still correct without numba, but hundreds of times slower
     def njit(*a, **k):
         return a[0] if a and callable(a[0]) else (lambda f: f)
 
-VERSION = "1.12"
+VERSION = "1.13"
 
 # ---- ship columns ---------------------------------------------------------
 SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
@@ -150,7 +150,7 @@ EVENTS = {
     "intercept": "ship slot gun km skill offense range_mod dis eased penalty dice margin jinx",
     "leave": "distance",
     "fuel": "ship hard_burn",
-    "captain": "ship dice bonus margin helps",
+    "captain": "ship dice bonus margin helps lent",
     "assistant": "ship dice bonus eased margin order repaired dis",
     "overrun": "ship target dice range",
     "flare": "ship slot dice bonus dis eased margin need left jam",
@@ -636,12 +636,12 @@ def fight(seed, S, W, plans, G, out, log):
             hx[i, A_GAMBLE] = p[P_GAMBLE] if G[G_GAMBLE] else NO_GAMBLE
             move_sp[i] = 0; moved[i] = min(0, S[i, MOVE]); lent[i] = 0; fired[i] = 0; cleared[i] = 0
             help_to = -1
-            if S[i, CAPT_LV] > 0:                 # the captain's Tactics roll, lent to one crew roll
+            if S[i, CAPT_LV] > 0:                 # a successful Tactics roll adds the captain's level to one crew roll
                 die = roll(); help_to = p[P_CAPT]
-                lent[i] = max(0, die + S[i, CAPT] - 10)
+                lent[i] = S[i, CAPT_LV] if die + S[i, CAPT] >= 10 else 0      # their level, however well it went
                 if rec:
                     L = note(log, ln, rnd, EV_CAPTAIN)
-                    L[2] = i; L[3] = die; L[4] = S[i, CAPT]; L[5] = die + S[i, CAPT] - 10; L[6] = help_to
+                    L[2] = i; L[3] = die; L[4] = S[i, CAPT]; L[5] = die + S[i, CAPT] - 10; L[6] = help_to; L[7] = lent[i]
             act = E_BOOST if run[i] and p[P_ENG] != E_BURN else p[P_ENG]
             if act == E_FLY or act == E_FLY2: act = E_FLY if S[i, FLYWHEEL] and flywheel_level(fly[i]) < (1 if act == E_FLY else 2) else E_BOOST
             if act == E_WEAPON and charge[i] >= 20: act = E_BOOST      # the grid is full

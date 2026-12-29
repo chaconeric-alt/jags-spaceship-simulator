@@ -27,7 +27,7 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - A Hard Burn adds 8 maneuver points for one round, and costs a burn of fuel each time. Set `burn_rounds` in `engine.py` to 4 for the older rule.
 - A ship is out of the fight when one hit causes 16 or more disruption, unless its captain takes a System Failure roll instead and the ship comes through it.
 - A ship escapes after 3 rounds at 11 or more ticks from every enemy.
-- The captain's Tactics success points go to one crew roll a round. Lent to a gunner, they help the ship's first shot.
+- A captain who makes the Tactics roll adds their skill level (2 for most captains, 3 for an Expert) to one crew roll that round, however well the roll went. Added to a gunner's roll, it helps the ship's first shot.
 
 ## Hardpoints, batteries and pace
 

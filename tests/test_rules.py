@@ -207,10 +207,14 @@ def test_assistant_repairs_by_level_or_adds_level():
     assert any(e["assist"] == 2 for _, _, e in events(S, GUNS, plan(fly, fly), "engineer"))
 
 
-def test_captain_lends_points_to_one_roll():
+def test_captain_adds_their_level_to_one_roll():
+    for bonus, level in ((2, 2), (10, 2), (2, 3), (10, 3)):       # a high skill succeeds more often, and adds no more
+        rows = [e for _, _, e in events(with_(DUEL, capt=bonus, capt_lv=level), GUNS, plan(AIM_STOCK, AIM_STOCK), "captain")]
+        assert all(e["lent"] == (level if e["margin"] >= 0 else 0) for e in rows) and any(e["lent"] for e in rows)
+    assert not list(events(with_(DUEL, capt=10, capt_lv=0), GUNS, plan(AIM_STOCK, AIM_STOCK), "captain"))
     for helps, event in ((E.TO_PILOT, "pilot"), (E.TO_ENGINEER, "engineer"), (E.TO_GUNNER, "shot")):
         S = with_(DUEL, capt=4, capt_lv=2); p = plan(AIM_STOCK, AIM_STOCK); p[:, :, E.P_CAPT] = helps
-        lent = {(f, r, e["ship"]): max(0, e["margin"]) for f, r, e in events(S, GUNS, p, "captain")}
+        lent = {(f, r, e["ship"]): e["lent"] for f, r, e in events(S, GUNS, p, "captain")}
         got = {}
         for f, r, e in events(S, GUNS, p, event):
             if e["lent"]: assert (f, r, e["ship"]) not in got and e["lent"] == lent[f, r, e["ship"]]; got[f, r, e["ship"]] = 1
