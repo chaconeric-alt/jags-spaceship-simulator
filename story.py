@@ -81,7 +81,7 @@ class Story:
             size *= 4
         self.source = self.phase = 0; self.steps = []; self.problems = []; self.missiles = {}; self.jinx = {}; self.weak = {}
         self.struck = [set() for _ in self.names]      # the crew and cargo hits each ship has taken
-        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0, virus=0, grip=0, blind=0, fire=0, engine=0, hull=0, lasting=0, dock=0) for _ in self.names]
+        self.ships = [dict(pos=0, lost=0, bp=0, field=0, dis=0, state=0, decoy=0, virus=0, grip=0, blind=0, fire=0, engine=0, hull=0, lasting=0, dock=0, fuel=0) for _ in self.names]
         rows = [(int(r[0]), NAMES[r[1]], dict(zip(COLUMNS[NAMES[r[1]]], (int(x) for x in r[2:])))) for r in log[:n]]
         i = 0; self.round = 0; self.order = []
         while i < len(rows):
@@ -106,7 +106,7 @@ class Story:
 
     # ---- pre-round -----------------------------------------------------------
     def on_state(self, rows):
-        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"], decoy=e["decoy"], virus=e["virus"], grip=e["grip"], blind=e["blind"], **{k: e[k] for k in ("fire", "engine", "hull", "lasting", "dock")}) for e in rows]
+        now = [dict(pos=e["pos"], lost=e["dp_lost"], bp=e["bp"], field=e["field"], dis=e["dis"], state=e["state"], decoy=e["decoy"], virus=e["virus"], grip=e["grip"], blind=e["blind"], **{k: e[k] for k in ("fire", "engine", "hull", "lasting", "dock", "fuel")}) for e in rows]
         if self.steps and now != self.ships:   # the steps so far should add up to what the engine holds
             self.problems.append(f"Round {self.round}: the steps give {self.ships}, the engine has {now}")
         done = self.steps and self.steps[-1]["r"] == self.round
@@ -123,6 +123,7 @@ class Story:
             if e["dis"]: t += f", disruption {e['dis']}"
             if e["far"]: t += f", {e['far']} of 3 rounds at {self.G[E.G_CLEAR]} ticks or more"
             if e["running"]: t += ", running"
+            t += f", {e['fuel']} fuel left"
             if e["decoy"]: t += ", a decoy beside it"
             if e["virus"]: t += f", a systems virus at -{e['virus']}"
             if e["grip"]: t += f", held ({GRIP[e['grip']]})"
@@ -157,7 +158,12 @@ class Story:
         self.add(0, "part", None, "Nobody left wants to fight, so the ships part by agreement", tone="end")
 
     def on_fuel(self, e):
-        self.add(0, "fuel", e["ship"], f"{self.names[e['ship']]} has used another burn of fuel", lines=["Every 10 rounds of combat cost one."], tone="quiet")
+        n = self.names[e["ship"]]; self.ships[e["ship"]].update(fuel=e["left"], state=e["out"]); lines = ["Every 10 rounds of combat cost one."]
+        if e["out"]: self.add(0, "fuel", e["ship"], f"{n} has run out of fuel and drifts. It is out of the fight", lines=lines, tone="end"); return
+        self.add(0, "fuel", e["ship"], f"{n} has used another burn of fuel, {e['left']} left", lines=lines + self.dry(e["left"]), tone="quiet")
+
+    @staticmethod
+    def dry(left): return [] if left else ["Nothing is left to slow down with at the end of the trip."]
 
     def on_situation(self, e):
         s = e["situation"]; lines = [MOOD[s % 3] + "."]
@@ -201,7 +207,8 @@ class Story:
         elif e["order"] == E.E_BOOST:
             head = f"{n}'s engineer boosts the engines: +{e['gained']} movement"; lines.append(f"A boost adds the engineer's level ({level})" + (f", and the flywheel's level adds {e['gained'] - level}." if e["gained"] > level else "."))
         elif e["order"] == E.E_BURN:
-            head = f"{n} is in a Hard Burn: +8 movement"
+            head = f"{n} is in a Hard Burn: +8 movement"; free = int(self.G[E.G_BURN_LIMIT] + self.S[i, E.EXTRA_FUEL])
+            lines.append(f"Hard Burn {e['burns']} of this fight, {e['fuel']} fuel left." + (f" Only a desperate captain makes more than {free}." if e["burns"] > free else "")); lines += self.dry(e["fuel"])
         elif e["order"] == E.E_FLY and self.S[i, E.FLYWHEEL]:
             head = f"{n}'s flywheel holds {e['fly']} points: level {E.flywheel_level(e['fly'])}"
             lines.append("It reaches level 1 at 10 points, 2 at 25, 3 at 46 and 4 at 66. Each level adds 2 to every later boost, but the engineer cannot boost while charging it.")
@@ -212,7 +219,7 @@ class Story:
             lines.append("Each point adds 10% to one shot from an energy weapon, up to 10 points a shot.")
         else:
             head = f"{n} has no equipment for \"{order}\", so nothing happens"
-        ship["field"] = e["field"]
+        ship["field"] = e["field"]; ship["fuel"] = e["fuel"]
         if e["burn"] > 1 and e["order"] == E.E_BURN: lines.append(f"The burn lasts {ticks(e['burn']).replace('tick', 'round')} including this one.")
         self.add(1, "engineer", i, head, r, lines, "good" if ok and r else "bad" if r else "")
 

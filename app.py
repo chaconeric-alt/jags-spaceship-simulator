@@ -62,6 +62,7 @@ class App:
         if num(s.get("Parasites carried")): gear.append(f"Parasites x{num(s['Parasites carried'])}")
         if num(s.get("Marines")): gear.append(f"Marines x{num(s['Marines'])}")
         if s.get("Flare Canister") == "Yes": gear.append(f"Flare Canister with {num(s.get('Flares carried'))}")
+        if num(s.get("Extra fuel")): gear.append(f"Extra fuel x{num(s['Extra fuel'])}")
         if num(s.get("Nitro charges")): gear.append(f"Nitro x{num(s['Nitro charges'])}")
         return dict(name=name, hull=s["Hull"], batteries=len(b.batteries(b.hulls.get(s["Hull"], {}))), engine=num(s.get("Engine SP")), armor=s["Armor"], shield=s.get("Shield") or "None", price=num(s["Total price"]), dp=num(s["DP"]), bp=num(s["Buffer Points"]), field=num(s["Power Field"]),
                           dr=num(s["Armor DR"]), pen=num(s["PEN Def"]), move=num(s["Move limit"]), off=num(s["Off limit"]), dfn=num(s["Def limit"]), missiles=num(s["Missiles carried"]),
@@ -351,7 +352,7 @@ class App:
             ships.append(dict(name=names[i], side=int(S[i, E.SIDE]), dp=int(S[i, E.DP]), bp=int(S[i, E.BP]), field=int(S[i, E.FIELD]), start=0 if S[i, E.SIDE] == 0 else int(G[E.G_START]),
                               survived=float(o[E.O_SURV] / n), escaped=float(o[E.O_ESC] / n), shots=float(o[E.O_SHOT] / n), hit=per(o[E.O_HIT], o[E.O_SHOT]), dealt=float(o[E.O_DEALT] / n),
                               taken=float(o[E.O_TAKEN] / n), range=per(o[E.O_RSUM], o[E.O_RN]), disrupted=per(o[E.O_DR], o[E.O_DN]), launched=float(o[E.O_LAUNCH] / n),
-                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
+                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), burns=float(o[E.O_BURN] / n), pushed=float(o[E.O_PUSH] / n), dry=float(o[E.O_DRY] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
         orders = [dict(ship=names[next(i for i in range(len(S)) if S[i, E.GROUP] == g)], side=k, text=T.advice(S, r["plans"][k], g, m.sits[k]).replace(", nothing, never stop to repair", ", no engineer").replace(", nothing", ", engineer only repairs")) for k in (0, 1) for g in m.side_groups[k]]
         return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, gave_up=gave_up, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
                     length=[int(x) for x in length], near=float(max(s["near"] for s in ships)), ships=ships, orders=orders, unsettled=round(100 * float(max(r["gain"])), 1),

@@ -17,7 +17,9 @@ SLOTS = range(1, 9)                             # the weapon columns a ship may 
 RULES = {"The Position Line shrinks from round": ("G_LINE", 0), "It loses a space every (rounds)": ("G_LINE_EVERY", 0), "Until this many spaces are left": ("G_LINE_MIN", -1),
          "Shots get +1 to hit from round": ("G_TRACK", 0), "And +1 more every (rounds)": ("G_TRACK_EVERY", 0), "Up to": ("G_TRACK_MAX", 0),
          "Missile screen bonus": ("G_SCREEN", 0),
-         "A ship is out once its disruption adds up to": ("G_FIGHT_ON", 0), "Fleets give up from this many ships": ("G_GIVE_UP", 0)}      # the optional Rules tab: {rule: (setting, what to add)}. A blank leaves the engine's own value
+         "A ship is out once its disruption adds up to": ("G_FIGHT_ON", 0), "Fleets give up from this many ships": ("G_GIVE_UP", 0),
+         "Burns of fuel a ship carries": ("G_FUEL", 0), "Hard Burns before only a desperate captain makes more": ("G_BURN_LIMIT", 0),
+         "Captains may make Hard Burns to attack": ("G_ATTACK", 0)}      # the optional Rules tab: {rule: (setting, what to add)}. A blank leaves the engine's own value
 SMALLER = (1, 2, 3)                             # how many sizes below the hull's own an extra hardpoint may be; most sheets have no such columns
 SPLIT_DOWN = 2                                  # how many sizes below its hardpoint the guns of a split one are
 MOST_EXTRA = 2                                  # extra hardpoints on one ship, whatever their size, on hulls whose hardpoints have sizes
@@ -93,7 +95,7 @@ class Book:
         if "Parasite" in self.weapons: G[E.G_PARASITE] = num(self.weapons["Parasite"].get("Intensity"), G[E.G_PARASITE])
         if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         for rule, v in self.rules.items():
-            setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP") else 1
+            setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP", "G_BURN_LIMIT", "G_ATTACK") else 1
             if num(v) + more < least: raise SystemExit(f'"{rule}" on the Rules tab must be {least - more} or more.')
             G[getattr(E, setting)] = num(v) + more
         return G
@@ -119,7 +121,7 @@ class Book:
         row += [num(hull.get("Cargo (tons)")), int(num(hull.get("Full crew")) >= BIG_CREW), 2 * yes("Aggressive Grappler"), yes("Boarding Penetrator"), num(s.get("Marines")),
                 2 * yes("Security System"), STATIONS.get(kind, 0), num(hull.get("Ticks from start"), 2), E.PARTS[part],
                 num(hull.get("Component DP")), num(hull.get("Component DR")), num(hull.get("Component PEN Def")),
-                num(s.get("Engine SP")), num(s.get("Missile Screen"))]
+                num(s.get("Engine SP")), num(s.get("Missile Screen")), num(s.get("Extra fuel"))]
         guns = []
         for k in SLOTS:
             w = s.get(f"Weapon {k}")

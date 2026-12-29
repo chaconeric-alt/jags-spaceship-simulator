@@ -3,6 +3,7 @@ import os, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import engine as E
+import story
 import tactics as T
 
 DUEL = np.array([  # The Last Minute and the Proxima Raider, Space Combat p. 3
@@ -150,7 +151,7 @@ def test_expendables_are_counted():
 
 def test_fuel_burns():
     S = with_(DUEL, dp=10**8)                          # nobody can be hurt, so it goes to the round limit
-    G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 25
+    G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = 25; G[E.G_ATTACK] = 1
     out = E.simulate(16, 3, S, GUNS, plan(AIM_STOCK, AIM_STOCK)[None], G)[2]
     assert (out[:, E.O_FUEL] == 32).all()              # rounds 11 and 21, as Space Combat p. 9 says
     burn = [30, 1, 0, 0, E.E_BURN, -10, E.NEVER, 0, 1]; S = with_(S, eng=20)
@@ -158,6 +159,55 @@ def test_fuel_burns():
     rows = [e for _, _, e in events(S, GUNS, plan(burn, AIM_STOCK), "pilot", 16, G) if e["ship"] == 0]
     assert all(e["move_sp"] == 8 for e in rows if e["burning"]) and any(e["burning"] for e in rows)
     assert out[0, E.O_FUEL] == 32 + sum(e["burning"] for e in rows)       # each burn is +8 for one round, and costs its own fuel
+
+
+def runner(extra=0, eng=30, rounds=10):
+    """A ship that nobody can hurt and that wants a Hard Burn every round, with what its engineer did in each of 64 fights."""
+    S = with_(DUEL, dp=10**8); S[0, E.ENG] = eng; S[0, E.EXTRA_FUEL] = extra; G = E.DEFAULT_SETTINGS.copy(); G[E.G_MAX] = rounds; G[E.G_ATTACK] = 1
+    return S, G, plan([500, 1, 0, 0, E.E_BURN, -10, E.NEVER, 0, E.NEVER], AIM_STOCK)
+
+
+def test_captains_keep_to_three_hard_burns_unless_desperate():
+    for extra in (0, 2):
+        S, G, p = runner(extra); out = E.simulate(64, 0, S, GUNS, p[None], G)[2]
+        assert out[0, E.O_BURN] == out[0, E.O_FUEL] == 64 * (3 + extra) and out[0, E.O_PUSH] == out[0, E.O_DRY] == 0      # each burn of extra fuel allows one more
+        G[E.G_DESPERATE] = 0; out = E.simulate(64, 0, S, GUNS, p[None], G)[2]       # now every captain is desperate from the start
+        assert out[0, E.O_BURN] == 64 * min(9 + extra, 10) and out[0, E.O_PUSH] == 64 and out[0, E.O_DRY] == (64 if extra == 0 else 0)
+    S, G, p = runner(); S[0, E.DP] = 3000; S[1, E.DP] = 10**8; G[E.G_MAX] = 30; pushed = 0      # and a captain who is losing goes on past three
+    for f in range(40):
+        log = E.new_log(20000); out = np.zeros((2, len(E.OUT)), np.int64); _, _, n, _ = E.fight(f, S, GUNS, p, G, out, log); lost = before = kept = 0
+        for L in log[:n]:
+            e = dict(zip(E.EVENTS[list(E.EVENTS)[L[1]]].split(), L[2:]))
+            if L[1] == E.EV_STATE and e["ship"] == 0: assert e["fuel"] == 9 - before - kept; lost = e["dp_lost"]
+            if L[1] == E.EV_FUEL and e["ship"] == 0 and not e["out"]: kept += 1
+            if L[1] == E.EV_ENGINEER and e["ship"] == 0:
+                if e["burns"] > before and e["burns"] > 3: assert 100 * lost >= 33 * 3000 or e["before"] >= 4; pushed += 1
+                assert e["burns"] <= 9; before = e["burns"]
+    assert pushed > 5
+
+
+def test_a_ship_with_no_fuel_left_drifts():
+    S, G, p = runner(rounds=40); G[E.G_DESPERATE] = 0
+    w, length, out = E.simulate(64, 0, S, GUNS, p[None], G); assert w[2] == 64 and length[11] == 64 and out[0, E.O_SURV] == 0      # nine burns by round 9, and round 11 needs another
+    t = story.Story(S, GUNS, G, ["A", "B"], [""] * 4).tell(1, p); heads = [s["h"] for s in t["steps"]]
+    assert t["problems"] == [] and "A has run out of fuel and drifts. It is out of the fight" in heads and any("Hard Burn 9 of this fight, 0 fuel left. Only a desperate captain makes more than 3." in x for s in t["steps"] for x in s["lines"])
+    G[E.G_DRY] = 0; assert E.simulate(64, 0, S, GUNS, p[None], G)[1][40] == 64
+
+
+def test_hard_burns_are_kept_for_chases():
+    S, G, p = runner(); G[E.G_ATTACK] = 0; burns = lambda: E.simulate(64, 0, S, GUNS, p[None], G)[2][0, E.O_BURN]
+    assert burns() == 0 and E.E_BURN not in T.Match(S, GUNS, G).opts[0][E.P_ENG]                # an even fight
+    for i in (0, 1):                                       # getting away, and after an enemy who is
+        S, _, p = runner(); S[i, E.GOAL] = E.ESCAPE; assert burns() > 64 and all(E.E_BURN in o[E.P_ENG] for o in T.Match(S, GUNS, G).opts)
+    S, _, p = runner(); S[1, E.GOAL] = E.CRIPPLE_OR_RUN; p[1, :, E.P_RUN] = 1; S[1, E.DP] = 2667; S[0, E.PILOT] = 0; p[0, :, E.P_RANGE] = 0; assert burns() > 0      # once it breaks off
+
+
+def test_captains_may_choose_a_hard_burn():
+    S = with_(DUEL); o = T.options(S, GUNS, 0); assert E.E_BURN in o[E.P_ENG] and len(o[E.P_BURN]) == len(E.BURN_AT)
+    S[0, E.STATION] = 1; o = T.options(S, GUNS, 0); assert E.E_BURN not in o[E.P_ENG] and o[E.P_BURN] == [0]
+    for k, at in enumerate(E.BURN_AT):                     # 6 ticks from the enemy and wanting 0
+        S, G, p = runner(rounds=1); p[0, :, E.P_RANGE] = 0; p[0, :, E.P_BURN] = k; G[E.G_START] = 6
+        assert (E.simulate(16, 0, S, GUNS, p[None], G)[2][0, E.O_BURN] > 0) == (at <= 6)
 
 
 def test_overrun_lets_both_ships_fire():
@@ -325,9 +375,9 @@ def test_stealth_hull_needs_a_lock():
     assert seen == {True, False}
     assert all(sensed[f, r, 1] >= 4 for f, r, e in events(S, W, p, "launch") if e["distance"] > 0)
     assert any(e["reason"] == E.H_LOCK for _, _, e in events(S, W, p, "hold"))
-    burn = [13, 0, 0, 0, E.E_BURN] + AIM_STOCK[5:]; S[0, E.ENG] = 30                # a ship that is burning is always seen
-    lit = {(f, r) for f, r, e in events(S, GUNS, plan(burn, far), "pilot") if e["ship"] == 0 and e["burning"]}
-    assert lit and all(e["hide"] == 0 for f, r, e in events(S, GUNS, plan(burn, far), "shot") if (f, r) in lit)
+    burn = [13, 0, 0, 0, E.E_BURN] + AIM_STOCK[5:]; S[0, E.ENG] = 30; G = E.DEFAULT_SETTINGS.copy(); G[E.G_ATTACK] = 1      # a ship that is burning is always seen
+    lit = {(f, r) for f, r, e in events(S, GUNS, plan(burn, far), "pilot", 60, G) if e["ship"] == 0 and e["burning"]}
+    assert lit and all(e["hide"] == 0 for f, r, e in events(S, GUNS, plan(burn, far), "shot", 60, G) if (f, r) in lit)
 
 
 def test_ecm_can_blind_a_missile():

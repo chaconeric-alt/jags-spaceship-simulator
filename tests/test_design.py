@@ -70,7 +70,7 @@ def test_mounts_agree_with_the_rules_check():
 
 
 def test_a_design_survives_the_sheet():
-    d = D.clean(B, variant("Stock Galleon", name="Raid & <Run>", nitro=2, lux=True, extra=[1, 0, 0, 1], extras_in=2, flares=3, decoys=2, jammer=2, armor=1, shield=2, hardening=3, engine=1, ecm=2, **dict.fromkeys(set(D.GEAR), True), parasites=2, marines=3, rockets=1, missiles=4,
+    d = D.clean(B, variant("Stock Galleon", name="Raid & <Run>", nitro=2, fuel=3, lux=True, extra=[1, 0, 0, 1], extras_in=2, flares=3, decoys=2, jammer=2, armor=1, shield=2, hardening=3, engine=1, ecm=2, **dict.fromkeys(set(D.GEAR), True), parasites=2, marines=3, rockets=1, missiles=4,
                                guns=guns(("Plasma maul E", 1, 2), ("Missile Tube D", 2, 1), ("Autocannon C (split)", 1, 3), ("Point Defense Turret", 1, 5)), other=7, notes="For Tuesday."))
     r = D.row(B, d); raw = D.write(RAW, d["name"], r); b = sheets.Book(io.BytesIO(raw))
     assert D.from_ship(b, d["name"]) == d and {n: s for n, s in b.ships.items() if n != d["name"]} == B.ships

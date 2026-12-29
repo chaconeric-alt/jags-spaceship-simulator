@@ -12,7 +12,7 @@ Each version of a ship fights the stock version. The **suggested price** charges
 
 These prices come from even duels. Gear that helps a chase or an escape, such as nitro, a flywheel or an extra point of Move, shows its worth in the escape and pirate chase checks instead. Use `--crew` to pick the crew on both ships.
 
-Hard Burn is used only when it is ordered, because it costs fuel.
+Captains choose their own Hard Burns, within the fuel they have. See [Fuel and Hard Burns](#fuel-and-hard-burns).
 
 ## Rules the book leaves open
 
@@ -25,6 +25,7 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 - Each flare costs the sensor operator 5 REA. The Sensor Operations roll at +8 must be made by the missile's targeting score, 4.
 - A flywheel has levels at 10, 25, 46 and 66 points, and each adds 2 to every boost. The engineer cannot charge it and boost in the same round, so a captain picks how far to charge it first.
 - A Hard Burn adds 8 maneuver points for one round, and costs a burn of fuel each time. Set `burn_rounds` in `engine.py` to 4 for the older rule.
+- A ship that has no fuel left when the burn for every 10 rounds of combat comes due is out of the fight, since the book says running out ends its ability to fight. Set `run_dry` in `engine.py` to 0 to ignore that.
 - A ship is out of the fight when one hit causes 16 or more disruption, unless its captain takes a System Failure roll instead and the ship comes through it.
 - A ship escapes after 3 rounds at 11 or more ticks from every enemy.
 - A captain who makes the Tactics roll adds their skill level (2 for most captains, 3 for an Expert) to one crew roll that round, however well the roll went. Added to a gunner's roll, it helps the ship's first shot.
@@ -48,6 +49,17 @@ These came with the new numbers in `Ships and Battle Setup.xlsx`. A spreadsheet 
 - **Ion casters** take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
 - **Armor by class:** from the Pinnace up, armor grows with a hull's DP to the power 0.3, so ten times the DP gives about twice the armor.
 - **Viruses, EMP, tractor beams and harpoons** come in every class. Their Intensity goes up with the DP of the class's main hull.
+
+## Fuel and Hard Burns
+
+A ship carries 10 burns of fuel. One has gone on getting up to speed, so a fight can use 9 at the most, and a ship that uses them all has nothing left to slow down with. Every 10 rounds of combat use one as well.
+
+- **The limit:** a captain makes up to 3 Hard Burns in a fight. Only a desperate one goes past that: one whose ship is disrupted, held by a grapple, or has lost a third of its DP.
+- **When to burn:** only to get away, to chase an enemy who is getting away, or to pull loose from a grapple. The tactics search decides whether to, and how many ticks short of the wanted range is worth one.
+- **Burning to attack** is a switch on the Rules tab, and is off. With it on, both ships burn at once to close in. An even fight then lasts about 3 rounds, and guns that rely on range lose much of their worth.
+- **Extra fuel:** each burn of it allows one more Hard Burn, both before and after the limit. It has no price yet.
+
+The Rules tab can change the fuel and the limit too.
 
 ## Electronic warfare
 
