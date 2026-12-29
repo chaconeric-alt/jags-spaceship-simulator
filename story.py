@@ -168,8 +168,8 @@ class Story:
     # ---- initiative ----------------------------------------------------------
     def on_captain(self, e):
         r = roll("Tactics", e["dice"], [("Skill", e["bonus"])]); who = CAPTAIN[e["helps"]]
-        self.add(1, "captain", e["ship"], f"{self.names[e['ship']]}'s captain " + (f"lends {e['margin']} to the {who}" if e["margin"] > 0 else "has nothing to lend this round"), [r],
-                 ["The Tactics roll's success points go to one crew roll. Disruption does not affect it."], "good" if e["margin"] > 0 else "bad")
+        self.add(1, "captain", e["ship"], f"{self.names[e['ship']]}'s captain " + (f"adds {e['lent']} to the {who}" if e["lent"] else "is no help this round"), [r],
+                 ["A captain who makes the Tactics roll adds their skill level to one crew roll. Disruption does not affect it."], "good" if e["lent"] else "bad")
 
     def on_assistant(self, e):
         i = e["ship"]; n = self.names[i]; r = roll("Engineering", e["dice"], [("Skill", e["bonus"])]); lv = int(self.S[i, E.ASST_LV])
