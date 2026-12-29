@@ -29,18 +29,23 @@ The program picks a reading and the "Rules to Settle" tab of the spreadsheet lis
 
 ## Draft rules: converging courses, hardpoint sizes and missile packs
 
-These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off.
+These are proposals under test, not part of the rulebook. All of them are off or unused with the usual ships spreadsheet. `Rebalance draft.xlsx` has hulls, weapons and prices made for them, with converging courses switched off. Several ships should win about 60% of fights against one ship that cost the same in all.
 
-- **Converging courses:** from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
+- **Converging courses:** tried and not adopted. When switched on for a test, from round 3 the Position Line loses an end space each round, from alternate ends, until two are left. Ships on a lost space move in with it, and nobody can move past the ends. In the same rounds every shot at a ship gets +1 to hit, then +2, and so on. Shots at missiles get nothing. The viewer has a tick box for it, and the Rules tab of a spreadsheet can set it.
 - **Starting closer:** the draft starts ships 6 ticks apart, where the book has 10 under most conditions.
 - **Disruption adds up:** in the draft a ship is out once its disruption reaches 16 in all, less what its engineer has repaired. Under the book only one hit of 16 or more does that. Set "A ship is out once its disruption adds up to" on the Rules tab to 0 for the book's rule.
 - **Fleets give up:** a side can give up, and lose, at the end of a round with over half its ships out. Ships on their way out and space stations never do. If both sides give up at once, nobody wins. "Fleets give up from this many ships" on the Rules tab sets the smallest side that gives up, and 0 turns it off. It is off in the draft: set to 3, it made fleet battles longer, about 21.8 rounds against 13.5, and the capital ship won most of them.
 - **Getting away:** the line has no ends while any ship is trying to escape or has broken off, or in a fight with a space station. Without that no ship could ever get 11 ticks clear.
-- **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes a weapon of its size or two of the next size down, and two alike can join to carry one a size up, at most one size above the hull's class.
+- **Hardpoint sizes:** A for light craft up to G for a Behemoth. A hull's Hardpoint sizes column reads like "1C, 2B". Each takes one weapon of its size or smaller, or splits into three guns two sizes down, and two alike can join to carry one a size up, but never a weapon above the hull's own class. A weapon that takes no hardpoint, such as a Knife Laser or a virus, is limited to one of its kind to a ship.
 - **Missile packs and torpedo tubes** carry their own missiles, and everything in a pack is launched on one lock-on roll. Each missile is then shot down or evaded by itself.
+- **Split hardpoints:** three guns of one kind, two sizes below the hardpoint, for the price of one full-size gun. Each fires by itself, with its own gunner. A Pinnace hardpoint splits into light arms only (size AA, such as 12mm machine guns), which are too light to matter against a ship, so the simulator leaves them out.
+- **Batteries:** hulls from Galleon class up have three, written "3E / 4D / 4C". Only one battery can fire at a given ship in a round, so battery 2 needs a second enemy. Guns and extra hardpoints outside battery 1 cost half as much.
+- **Extra hardpoints:** two in all, of the hull's own size or up to three sizes smaller. A smaller one costs 65% of the full-size price on a Pinnace and 50% on a Sloop or Clipper. From a Galleon up it is 25% for any smaller size. A second costs half as much again.
 - **Point defense turrets** shoot only at missiles, for 3 REA a shot, and take no hardpoint. They draw no dodges and no captain's bonus.
 - **Missile screens** make one try at each missile as it closes in, up to a limit each round, without a gunner.
 - **Ion casters** in the draft take off a power field twice what it absorbs, and **upgraded engines** give free maneuver points every round.
+- **Armor by class:** from the Pinnace up, armor grows with a hull's DP to the power 0.3, so ten times the DP gives about twice the armor.
+- **Viruses, EMP, tractor beams and harpoons** come in every class. Their Intensity goes up with the DP of the class's main hull.
 
 The ship designer cannot price the draft's upgrades, which cost more on a bigger hull.
 
@@ -49,8 +54,8 @@ The ship designer cannot price the draft's upgrades, which cost more on a bigger
 A sensor operator makes one roll a round, and each job costs REA. Running the Sensor Suite or ECM costs 8, as the rulebook says, so most operators can run only one of them. Running a jammer, launching a decoy, firing a flare or turning ECM on a missile costs 5. Captains choose which jobs to pay for. The rest, and the jammer, decoy and stealth hull, are house rules made for the simulator.
 
 - **ECM on a missile:** the roll takes -4 and must be made by the missile's targeting score, 4.
-- **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level.
-- **Decoy:** half of the shots and missiles go for it until a hit destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
+- **Jammer:** if the roll is made, every enemy sensor roll that round takes -2 for each level. An operator of level 3 or higher is not affected.
+- **Decoy:** when a shot hits the ship, or a missile is about to, roll 1d6 before any dodge. On 1 to 3 it hits the decoy instead and destroys it. A gunner whose sensor operator matches the launch roll is not fooled.
 - **Stealth hull:** from 1 tick or more, an enemy whose sensor roll is not made by 4 takes -3 to hit and cannot launch missiles. A Hard Burn gives the ship away.
 
 A jammer is worth nothing against a ship without electronics, so the checks try each device against the kind of enemy it is meant for, next to the same fight without it. `--only Electronics` runs them.

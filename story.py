@@ -240,7 +240,7 @@ class Story:
         if jobs & E.J_JAM: lines.append(f"The jammer {'takes ' + str(S[i, E.JAMMER] * self.G[E.G_JAM]) + ' from every enemy sensor roll this round' if e['dice'] + e['bonus'] + eased_by(-e['dis'] + emp, int(S[i, E.SENS_LV])) + e['lent'] >= 10 else 'does nothing this round'}.")
         if jobs & E.J_DECOY:
             if r["ok"]: self.ships[i]["decoy"] = 1
-            lines.append((f"A decoy flies beside the ship. An enemy whose sensor roll is made by less than {e['margin']} may shoot at it instead." if r["ok"] else "A decoy is launched, but it fools nobody.") + f" {e['decoys']} left.")
+            lines.append((f"A decoy flies beside the ship. An enemy whose sensor roll is made by less than {e['margin']} may hit it instead." if r["ok"] else "A decoy is launched, but it fools nobody.") + f" {e['decoys']} left.")
         if any(S[j, E.STEALTH] and S[j, E.SIDE] != S[i, E.SIDE] and self.ships[j]["state"] == 0 for j in range(len(S))):
             need = int(self.G[E.G_LOCK]); lines.append(f"The roll must be made by {need} to lock on to a stealth hull, and it {'does' if e['margin'] >= need else 'does not'}.")
         if jobs: lines.append(f"The Sensor Suite and ECM cost {self.G[E.G_SUITE]} REA each, and any other job costs 5." + (f" No REA is spent on the {' or the '.join(idle)}." if idle else ""))
@@ -266,7 +266,7 @@ class Story:
             elif e["result"] == E.M_EVADED: lines.append(f"{t} evades {a} (its Defense {e['defense']} against {e['offense']}). It comes around again.")
             elif e["result"] == E.M_SPENT: lines.append(f"{a} runs out of fuel.")
             elif e["result"] == E.M_BLAST: lines.append("It never got a direct hit, but it was close enough for the blast to reach."); near = True
-            elif e["result"] == E.M_FOOLED: lines.append(f"{a} goes for {t}'s decoy and destroys it."); self.ships[e["target"]]["decoy"] = 0
+            elif e["result"] == E.M_FOOLED: lines.append(f"{a} goes for {t}'s decoy and destroys it: 1 to {self.G[E.G_DECOY]} on 1d6."); self.ships[e["target"]]["decoy"] = 0
             else: lines.append(f"The missile's Offense is {e['offense']} against Defense {e['defense']}, so it gets to 0 km."); bad = True
             if e["result"] in (E.M_SPENT, E.M_BLAST, E.M_HIT, E.M_FOOLED): self.missiles.pop(e["slot"], None)
             elif m: m["d"] = e["distance"]
@@ -436,8 +436,8 @@ class Story:
     def on_decoyed(self, e):
         i = e["ship"]
         if e["gone"]: self.ships[i]["decoy"] = 0
-        self.add(3, "decoyed", i, f"That shot was aimed at {self.names[i]}'s decoy" + (" and destroys it" if e["gone"] else ""),
-                 lines=[f"{self.gun(e['gun'])} could not tell them apart. Such a shot goes at the decoy {self.G[E.G_DECOY]}% of the time."], tone="good")
+        self.add(3, "decoyed", i, f"That shot hits {self.names[i]}'s decoy instead and destroys it" if e["gone"] else f"{self.names[i]}'s decoy does not draw that shot",
+                 lines=[f"{self.gun(e['gun'])} could not tell them apart. The 1d6 roll is {e['die']}, and 1 to {self.G[E.G_DECOY]} hits the decoy."], tone="good" if e["gone"] else "")
 
     def on_resist(self, e):
         i, t, w, kind, level = e["ship"], e["target"], e["gun"], e["effect"], e["level"]; n = self.names[t]; ship = self.ships[t]; virus = kind <= E.R_SYSTEMS

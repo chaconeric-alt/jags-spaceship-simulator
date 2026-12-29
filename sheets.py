@@ -18,6 +18,9 @@ RULES = {"The Position Line shrinks from round": ("G_LINE", 0), "It loses a spac
          "Shots get +1 to hit from round": ("G_TRACK", 0), "And +1 more every (rounds)": ("G_TRACK_EVERY", 0), "Up to": ("G_TRACK_MAX", 0),
          "Missile screen bonus": ("G_SCREEN", 0),
          "A ship is out once its disruption adds up to": ("G_FIGHT_ON", 0), "Fleets give up from this many ships": ("G_GIVE_UP", 0)}      # the optional Rules tab: {rule: (setting, what to add)}. A blank leaves the engine's own value
+SMALLER = (1, 2, 3)                             # how many sizes below the hull's own an extra hardpoint may be; most sheets have no such columns
+SPLIT_DOWN = 2                                  # how many sizes below its hardpoint the guns of a split one are
+MOST_EXTRA = 2                                  # extra hardpoints on one ship, whatever their size, on hulls whose hardpoints have sizes
 BIG_CREW = 24                                  # with this many, a hit on the crew reaches only some of the decks
 STATIONS = {"ship": 0, "station": 1, "large station": 2}       # what the Kind column on the Hulls tab may say
 LANCE = "Laser Lance"; LANCE_BESIDE = 10300      # such a weapon needs a battery of its own, or the rest of $20,000 in the price
@@ -76,16 +79,15 @@ class Book:
         G[E.G_START] = num(self.setup.get("Starting distance (ticks)"), 10)
         G[E.G_CHARGED] = int(self.setup.get("Slow weapons start charged") == "Yes")
         G[E.G_MAX] = num(self.setup.get("Stop after (rounds)"), 100)
-        for name, i in (("Missile", E.G_MDMG), ("Rocket", E.G_RDMG)):
-            if name in self.weapons: G[i] = num(self.weapons[name]["Damage"])
-        m = self.weapons.get("Missile")
+        m, r = (self.weapons.get(n) for n in self.ammo({}))
+        for w, i in ((m, E.G_MDMG), (r, E.G_RDMG)):
+            if w: G[i] = num(w["Damage"])
         if m:
             G[E.G_MRANGE] = num(m["Max range (km)"]) // 1000; G[E.G_MSPEED] = num(m["Speed (ticks/round)"], 1)
-            G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m["Damage modifier on impact"])
-            G[E.G_MFUEL] = num(m["Rounds of fuel"], 10)
+            G[E.G_MPEN] = num(m["Penalty to be shot down"]); G[E.G_MMOD] = num(m.get("Damage modifier on impact"), G[E.G_MMOD])
+            G[E.G_MFUEL] = num(m.get("Rounds of fuel"), 10)
             G[E.G_MBLAST] = num(m.get("Proximity damage"), G[E.G_MDMG] // 10); G[E.G_MTARGET] = num(m.get("Targeting score"), 4)
         if "Parasite" in self.weapons: G[E.G_PARASITE] = num(self.weapons["Parasite"].get("Intensity"), G[E.G_PARASITE])
-        r = self.weapons.get("Rocket")
         if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         for rule, v in self.rules.items():
             setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP") else 1
@@ -125,8 +127,9 @@ class Book:
             who = f"Gunner {k + 1}" if c.get(f"Gunner {k + 1} bonus") is not None else "Gunner"
             g += [num(c.get(f"{who} {what}"), num(c[f"Gunner {what}"])) for what in ("initiative", "REA", "bonus", "level")]
             w = self.weapons[self.gun_names(name, s)[k]]; effect = str(w.get("Effect") or "damage").strip().lower()
+            para = self.weapons.get(self.ammo(w)[0].replace("Missile", "Parasite"), {}) if w["Kind"] == "Launcher" and not num(w.get("Missiles per launch")) else w
             if effect not in EFFECTS: raise SystemExit(f'"{w["Effect"]}" on the Weapons tab is not an effect the simulator knows. It knows {", ".join(EFFECTS)}.')
-            g += [num(w.get("Shots per battle")), EFFECTS[effect], num(w.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" or w.get("Limited range") == "Yes" or num(w.get("Missiles per launch")) else 0,
+            g += [num(w.get("Shots per battle")), EFFECTS[effect], num(para.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" or w.get("Limited range") == "Yes" or num(w.get("Missiles per launch")) else 0,
                   num(w.get("Point defense bonus")), num(w.get("Extra field damage %")), num(w.get("Missiles per launch")), num(w.get("Speed (ticks/round)"), 1), num(w.get("Penalty to be shot down")), int(w.get("Torpedo") == "Yes")]
         return row, guns
 
@@ -153,13 +156,31 @@ class Book:
         have = num(hull.get("Hardpoints")) + extra
         each = [(b, q * num(self.weapons[w].get("Hardpoints"), HARDPOINTS.get(w, 1))) for w, q, b in guns]
         need = sum(n for _, n in each); front = sum(n for b, n in each if b == 0); front_room = have - num(s.get("Extra hardpoints (battery 1)"))
-        sizes = self.hardpoints(hull, num(s.get("Extra hardpoints (battery 0)")) + num(s.get("Extra hardpoints (battery 1)")))
-        if sizes:                              # each hardpoint is worth two of the next size down, and two alike can join
-            power = lambda n: 2 ** (n + 1); big = self.size(hull); fixed = [(w, q) for w, q, _ in guns if not num(self.weapons[w].get("Point defense bonus"))]
-            used = sum(q * power(self.size(self.weapons[w])) for w, q in fixed); room = sum(n * power(k) for k, n in sizes.items()); turrets = sum(q for _, q, _ in guns) - sum(q for _, q in fixed)
-            if used > room: found.append(f"its weapons take up {used / power(big):g} hardpoints of its own size and it has {room / power(big):g}")
+        smaller = {d: num(s.get(f"Extra hardpoints, {d} smaller")) for d in SMALLER}
+        batteries = self.batteries(hull); at = num(s.get("Extras in battery"), 1); sizes = bool(batteries)
+        if sizes:                              # one weapon to a hardpoint, of its size or smaller, or several split guns; and two alike can join, up to the hull's own class
+            many = len(batteries) > 1; big = self.size(hull); fixed = [(w, q) for w, q, _ in guns if not num(self.weapons[w].get("Point defense bonus"))]
+            turrets = sum(q for _, q, _ in guns) - sum(q for _, q in fixed)
+            if not 1 <= at <= len(batteries): found.append(f"its extra hardpoints are in battery {at} and it has {len(batteries)}"); at = 1
+            batteries[at - 1] = self.hardpoints({**hull, "Hardpoint sizes": "".join(f"{n}{chr(ord('A') + k + 1)}" for k, n in batteries[at - 1].items())}, extra, smaller)
+            for b, room in enumerate(batteries, 1):
+                mounted = []
+                for w, q, c in guns:
+                    row = self.weapons[w]; split = num(row.get("Guns per hardpoint"), 1)
+                    if num(row.get("Point defense bonus")) or not num(row.get("Hardpoints"), 1) or (many and c != b): continue
+                    mounted += [self.size(row) + (SPLIT_DOWN if split > 1 else 0)] * -(-q // split) * num(row.get("Hardpoints"), 1)
+                left = self.unmounted(mounted, room)
+                if left: found.append(f"{left} of its {f'battery {b} ' if many else ''}weapons {'has' if left == 1 else 'have'} no hardpoint. Each takes one of its own size or larger, or two of the next size down joined")
+            for w, _, b in guns:
+                if many and not 1 <= b <= len(batteries) and not num(self.weapons[w].get("Point defense bonus")): found.append(f"the {w} must be in one of batteries 1 to {len(batteries)}")
+            if extra + sum(smaller.values()) > MOST_EXTRA: found.append(f"it has {extra + sum(smaller.values())} extra hardpoints and can have {MOST_EXTRA}")
+            for d, n in smaller.items():
+                if n and big - d < -1: found.append(f"there is no hardpoint {d} size{'s' if d > 1 else ''} smaller than its own")
             for w, _ in fixed:
-                if self.size(self.weapons[w]) > big + 1: found.append(f"the {w} is more than one size too big for it")
+                if self.size(self.weapons[w]) + (SPLIT_DOWN if num(self.weapons[w].get("Guns per hardpoint")) > 1 else 0) > big: found.append(f"the {w} is above its class, even with hardpoints joined")
+            for w in dict.fromkeys(w for w, _ in fixed):
+                many = sum(q for v, q in fixed if v == w)
+                if many > 1 and not num(self.weapons[w].get("Hardpoints"), 1): found.append(f"it has {many} of the {w}, which takes no hardpoint and is limited to one")
             if turrets > num(hull.get("Point defense turrets")): found.append(f"it has {turrets} point defense turrets and can carry {num(hull.get('Point defense turrets'))}")
         elif hull and need > have: found.append(f"its weapons need {need} hardpoints and it has {have}")
         elif hull and front > front_room: found.append(f"its battery 0 weapons need {front} hardpoints and only {front_room} can be used for battery 0")
@@ -168,7 +189,7 @@ class Book:
                 found.append(f"the {w} must have a battery of its own, unless its full price of ${num(self.weapons[w]['Price']) + self.lance_extra(w):,} is paid")
             if w.startswith("Station") and str(hull.get("Kind") or "Ship") == "Ship": found.append(f"only a space station can mount the {w}")
             if not sizes and self.size(self.weapons[w]) > self.size(hull): found.append(f"the {w} is too big for it. It can mount weapons up to {CLASSES[self.size(hull)]} class")
-            if w == "Spinal Rail Cannon" and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
+            if w.startswith("Spinal Rail Cannon") and s.get("Capacitor") != "Yes": found.append("the Spinal Rail Cannon needs a Capacitor Grid")
         if num(s.get("Flares carried")) and s.get("Flare Canister") != "Yes": found.append("it carries flares but has no Flare Canister")
         if num(s.get("Decoys carried")) and s.get("Flare Canister") != "Yes": found.append("it carries decoys but has no Flare Canister to launch them")
         if s.get("Shield Recharge") == "Yes" and not num(s.get("Power Field")): found.append("the Shield Recharge Module needs a shield generator")
@@ -183,22 +204,44 @@ class Book:
         return CLASSES.index(name)
 
     @staticmethod
-    def hardpoints(hull, extra=0):
+    def unmounted(weapons, sizes):
+        """How many weapons, given by size, are left over once the hardpoints are filled. The largest go first, each on a hardpoint of its own if there is one."""
+        free = dict(sizes); left = 0
+
+        def take(k, join=False):
+            """Uses up a hardpoint of size k or, for a weapon, a larger one; failing that, two of the next size down."""
+            for j in range(k, len(CLASSES)) if not join else (k,):
+                if free.get(j, 0) > 0: free[j] -= 1; return True
+            if k <= -1: return False
+            was = dict(free)
+            if take(k - 1, True) and take(k - 1, True): return True
+            free.clear(); free.update(was); return False
+        for k in sorted(weapons, reverse=True): left += not take(k)
+        return left
+
+    def batteries(self, hull):
+        """The hardpoints of each of a hull's batteries, from text such as "3E / 4D". A hull without the "/" has one, and one whose hardpoints have no sizes has none."""
+        return [z for t in str(hull.get("Hardpoint sizes") or "").split("/") if (z := self.hardpoints({**hull, "Hardpoint sizes": t}))]
+
+    @staticmethod
+    def hardpoints(hull, extra=0, smaller=None):
         """A hull's hardpoints by size, {class: how many}, from text such as "1C, 2B" where A is for light craft. Empty for a hull whose hardpoints have no sizes."""
         text = str(hull.get("Hardpoint sizes") or "").upper(); sizes = {}
-        if re.sub(r"\d+\s*[A-G]|[\s,+]", "", text): raise SystemExit(f'"{text}" is not a list of hardpoint sizes the simulator can read. Write it like "1C, 2B".')
+        if re.sub(r"\d+\s*[A-G]|[\s,+/]", "", text): raise SystemExit(f'"{text}" is not a list of hardpoint sizes the simulator can read. Write it like "1C, 2B".')
         for n, letter in re.findall(r"(\d+)\s*([A-G])", text): k = ord(letter) - ord("A") - 1; sizes[k] = sizes.get(k, 0) + int(n)
-        if sizes and extra: k = Book.size(hull); sizes[k] = sizes.get(k, 0) + extra
+        for d, n in {0: extra, **(smaller or {})}.items():
+            if sizes and n: k = Book.size(hull) - d; sizes[k] = sizes.get(k, 0) + n
         return sizes
 
     def ammo(self, tube):
         """What a missile tube fires: the names of its missile and its rocket on the Weapons tab."""
-        c = CLASSES[self.size(tube)]
+        c = CLASSES[self.size(tube)]; z = "ABCDEFG"[self.size(tube) + 1]
+        if f"Missile {z}" in self.weapons: return f"Missile {z}", f"Rocket {z}"      # a sheet whose weapons are sorted by hardpoint size
         return ("Missile", "Rocket") if c == CLASSES[0] else (f"{c} Torpedo", f"{c} Rocket")
 
     def missile_size(self, tube):
         """Damage of a tube's missiles as a percentage of a Pinnace's."""
-        big = self.weapons.get(self.ammo(tube)[0]); small = self.weapons.get("Missile")
+        big = self.weapons.get(self.ammo(tube)[0]); small = self.weapons.get(self.ammo({})[0])
         return round(100 * num(big["Damage"]) / num(small["Damage"])) if big and small else 100
 
     def lance_extra(self, w):
