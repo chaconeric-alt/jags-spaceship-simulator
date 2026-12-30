@@ -10,10 +10,11 @@ A = app.App()
 B = trial.book(A.book)
 CREW = {c["name"]: c for c in A.data()["crews"] + trial.CREWS}
 ON = dict(trial=True)
+WORST = {kind: degrees[min(1, len(degrees) - 1)][0] for kind, _, degrees in trial.DEFECTS}      # every defect at once
 
 
-def ship(name="Stock Pinnace", count=1, crew="Standard", goal="cripple", guns="", **gear):
-    return dict(ship=name, count=count, crew=copy.deepcopy(trial.PILOT if name == trial.FIGHTER else CREW[crew]), goal=goal, orders={}, trial=dict(gear=gear, guns=guns))
+def ship(name="Stock Pinnace", count=1, crew="Standard", goal="cripple", guns="", defects=None, **gear):
+    return dict(ship=name, count=count, crew=copy.deepcopy(trial.PILOT if name == trial.FIGHTER else CREW[crew]), goal=goal, orders={}, trial=dict(gear=gear, guns=guns, defects=defects or {}))
 
 
 def tell(a, b, ask=ON, many=60, change=None, orders=None):
@@ -44,7 +45,7 @@ def kinds(steps): return collections.Counter(s["k"] for s in steps)
 
 # ---- off -----------------------------------------------------------------------
 def test_off_the_trial_gear_is_ignored():
-    asked = [ship(guns="burst", dark=True, shell=True, radar=True, link=True, depth=True, spread=True)], [ship("Stock Drekar", 3)]
+    asked = [ship(guns="burst", defects=WORST, dark=True, shell=True, radar=True, link=True, depth=True, spread=True)], [ship("Stock Drekar", 3)]
     plain = [dict(q) for q in asked[0]], asked[1]
     for q in plain[0]: q.pop("trial")
     for x, y in zip(A.arrays(*asked, dict(surprise="catastrophic"))[:3], A.arrays(*plain, {})[:3]): assert np.array_equal(x, y)
@@ -227,10 +228,130 @@ def test_screens_against_siege_missiles():
         assert len(tries) > 100 and abs(np.mean([r["ok"] for r in tries]) - np.mean(E.DICE + penalty >= 10)) < .1
 
 
+# ---- defects -------------------------------------------------------------------------
+def test_prices_of_defects():
+    price = lambda name, **chosen: sheets.num(trial.fit(B, B.ships[name], dict(defects=chosen))["Total price"]) - sheets.num(B.ships[name]["Total price"])
+    assert price("Stock Pinnace", engines="leaky2") == -1300 and price("Stock Sloop", engines="leaky2") == -4250 and price("Stock Clipper", engines="leaky2") == -6400
+    assert price("Stock Karve", old="old") == -225 and price("Stock Clipper", wiring="loose1") == -800 and price("Stock Galleon", power="weak") == -25000
+    assert price("Stock Pinnace", guns="seize6", frame="frame1", boom="boom") == -1300 and price("Stock Pinnace", guns="", old=None) == 0
+    q = trial.offer(B, A.card)["prices"]; every = {d[0] for _, _, degrees in trial.DEFECTS for d in degrees}
+    assert set(q["Laser Pinnace"]["defects"]) == every and set(q["Stock Pinnace"]["defects"]) == every - {trial.STUTTER}      # it has no lasers
+    for k, _, degrees in trial.DEFECTS:
+        for d in degrees: p = q["Laser Pinnace"]["defects"][d[0]]; assert price("Laser Pinnace", **{k: d[0]}) == p and (p < 0 or d[0] == "bare" and p == 0)
+    unarmed = dict(B.ships["Stock Pinnace"], **{f"Weapon {k}": None for k in sheets.SLOTS}); assert "seize6" not in trial.defect_prices(B, unarmed) and "old" in trial.defect_prices(B, unarmed)
+    for want in ("x", {"engines": "seize6"}, {"nonsense": "old"}, {"engines": ["leaky1"]}):
+        with pytest.raises(Problem): trial.fit(B, B.ships["Stock Pinnace"], dict(defects=want))
+    with pytest.raises(Problem): trial.fit(B, B.ships[trial.FIGHTER], dict(defects=dict(old="old")))
+    with pytest.raises(Problem): trial.fit(B, unarmed, dict(defects=dict(glow="glow")))
+
+
+def test_stuttering_lasers():
+    s = B.ships["Laser Pinnace"]; fit = lambda **slots: trial.fit(B, dict(s, **slots), dict(defects=dict(guns=trial.STUTTER))); cut = lambda **slots: sheets.num(s["Total price"]) - sheets.num(fit(**slots)["Total price"])
+    assert B.weapons["Stuttering laser B"]["Damage"] == 240 and "Stuttering laser B" not in A.book.weapons and not any("ance" in w for w in B.weapons if w.startswith("Stuttering"))
+    assert cut() == 500 and cut(**{"Weapon 1": "Laser A"}) == 250 and cut(**{"Weapon 1": "Laser C (military)"}) == 1000 and cut(**{"Weapon 1": "Laser B (split)", "Qty": 3}) == 250
+    mixed = fit(**{"Weapon 2": "Autocannon B", "Qty#2": 1, "Battery#2": 0}); assert (mixed["Weapon 1"], mixed["Weapon 2"]) == ("Stuttering laser B", "Autocannon B")
+    with pytest.raises(Problem): trial.fit(B, B.ships["Stock Pinnace"], dict(defects=dict(guns=trial.STUTTER)))
+    with pytest.raises(Problem): trial.fit(B, s, dict(guns="burst", defects=dict(guns=trial.STUTTER)))
+    W = A.arrays([ship("Laser Pinnace", defects=dict(guns=trial.STUTTER))], [ship("Laser Pinnace")], ON)[1]; plain = W[W[:, E.W_SHIP] == 1][0]; loud = W[0]
+    assert (loud[E.W_DMG], loud[E.W_SEIZE], loud[E.W_STALL]) == (240, 7, 1) and loud[E.W_ENERGY] == plain[E.W_ENERGY] == 1 and (np.delete(loud, [0, E.W_DMG, E.W_SEIZE, E.W_STALL]) == np.delete(plain, [0, E.W_DMG, E.W_SEIZE, E.W_STALL])).all()
+    steps, _ = tell([ship("Laser Pinnace", defects=dict(guns=trial.STUTTER))], [ship()]); down = {}
+    for s in steps:
+        if s["s"] != 0 or s["k"] not in ("shot", "intercept", "seized"): continue
+        gun = (s["fight"], s["h"].split(",")[1].split("(")[0].strip())
+        if s["k"] == "seized": assert last <= 6 and "next 2 rounds" in s["h"]; down[gun] = s["r"]
+        else: last = s["rolls"][0]["dice"]; assert s["r"] > down.get(gun, -9) + 2
+    assert len(down) > 20
+
+
+def test_bare_reactor_and_loose_governor():
+    bad = [ship(defects=dict(bare="bare", governor="governor"))]; S = A.arrays(bad, [ship()], ON)[0]; assert S[0, E.THRUST] == S[1, E.THRUST] + 1
+    steps, _ = tell(bad, [ship()]); lit = [s for s in steps if s["k"] == "exposed"]; hurt = [s for s in steps if s["k"] == "wounded" and mods([s], "Radiation") == [-1]]
+    assert len(lit) == len({s["fight"] for s in lit}) > 30 and all(s["s"] == 0 and s["r"] == 4 for s in lit) and len(hurt) > 10 and all(s["s"] == 0 and s["r"] == 4 for s in hurt if s["p"] == 0)
+    for s in steps:                             # only while the ship itself is disrupted, and only on the round's Pilot roll
+        if s["k"] == "pilot": assert mods([s], "Loose governor") == ([-2] if s["s"] == 0 and mods([s], "Disruption") else [])
+        else: assert not mods([s], "Loose governor")
+    assert mods(steps, "Loose governor")
+
+
+def test_shrunken_hull():
+    old = B.ships["Stock Pinnace"]; new = trial.fit(B, old, dict(defects=dict(hull="hull"))); n = sheets.num
+    assert n(new["DP"]) == n(old["DP"]) * 6 // 10 and n(new["Buffer Points"]) == n(old["Buffer Points"]) + n(old["DP"]) // 5
+
+
+def mods(steps, name): return [v for s in steps for r in s["rolls"] for k, v in r["mods"] if k == name]
+
+
+def test_leaky_engines_and_weak_power_plant():
+    steps, _ = tell([ship("Laser Pinnace")], [ship("Laser Pinnace", defects=dict(engines="leaky2", power="weak"))], change=lambda S, W, G: S.__setitem__((0, E.SUITE), 1))
+    assert set(mods(steps, "Leaky engines")) == {1, 2, 3, 4} and set(mods(steps, "Weak power plant")) == {-2}
+    for s in steps:
+        if s["k"] == "shot" and s["s"] == 0 and "Range" in s["rolls"][0]["mods"][1][0]: km = int(s["rolls"][0]["mods"][1][0].split()[1].replace(",", "")); assert km >= 1000 or not mods([s], "Leaky engines")
+        if s["k"] in ("shot", "intercept") and s["s"] == 0: assert not mods([s], "Weak power plant")
+        if s["k"] == "shot" and s["s"] == 1: assert not mods([s], "Leaky engines")
+
+
+def boosts(steps):
+    """The fights, rounds and ships in which an engineer boosted the engines or started a Hard Burn."""
+    return {(s["fight"], s["r"], s["s"]) for s in steps if s["k"] == "engineer" and ("boosts the engines" in s["h"] or "is in a Hard Burn" in s["h"])}
+
+
+def test_guns_and_a_boost_share_power():
+    steps, _ = tell([ship(defects=dict(power="either"))], [ship(defects=dict(power="weak"))]); on = boosts(steps); shots = [s for s in steps if s["k"] in ("shot", "intercept")]
+    assert on and any((s["fight"], s["r"], 0) in on and "takes all the power" in s["h"] for s in steps if s["k"] == "hold")
+    assert not any((s["fight"], s["r"], 0) in on for s in shots if s["s"] == 0) and any(s["s"] == 0 for s in shots)
+    for s in shots:
+        if s["s"] == 1: assert mods([s], "Weak power plant") == ([-2] if (s["fight"], s["r"], 1) in on else [])
+
+
+def test_seizing_guns():
+    steps, _ = tell([ship(defects=dict(guns="seize8"))], [ship()]); down = {}; shots = tried = 0
+    for s in steps:
+        if s["s"] != 0 or s["k"] not in ("shot", "intercept", "seized"): continue
+        gun = (s["fight"], s["h"].split(",")[1].split("(")[0].strip())
+        if s["k"] == "seized": down[gun] = s["r"]; assert last < 8; tried += 1; continue
+        shots += 1; last = s["rolls"][0]["dice"]; assert s["r"] > down.get(gun, -9) + 1
+    low = sum(s["rolls"][0]["dice"] < 8 for s in steps if s["s"] == 0 and s["k"] in ("shot", "intercept"))
+    assert tried == low > 50 and abs(low / shots - np.mean(E.DICE < 8)) < .08 and not any(s["k"] == "seized" and s["s"] == 1 for s in steps)
+
+
+def test_weak_frame_and_loose_wiring():
+    steps, _ = tell([ship(defects=dict(frame="frame2", wiring="loose2"))], [ship()]); hits = [s for s in steps if s["k"] == "hit" and s["rolls"]]
+    assert set(mods([s for s in hits if s["s"] == 0], "Weak frame")) == {-2} and not mods([s for s in hits if s["s"] == 1], "Weak frame")
+    taken = {k: {int(s["h"].split(" disruption")[0].split()[-1]) for s in hits if s["s"] == k and " disruption" in s["h"]} for k in (0, 1)}
+    assert taken[1] <= {4, 8, 16, 20, 28, 56} and taken[0] <= {6, 10, 18, 22, 30, 58} and len(taken[0]) > 2
+
+
+def test_old_computers():
+    def gear(S, W, G): S[1, [E.ECM, E.JAMMER, E.STEALTH]] = 2, 1, 1; S[0, E.SUITE] = 1
+    old, _ = tell([ship(defects=dict(old="old"))], [ship()], change=gear); new, _ = tell([ship()], [ship()], change=gear)
+    for label, key in (("ECM", "ECM against old computers"), ("Stealth hull", "Stealth hull against old computers")): assert {2 * v for v in mods(new, label)} == set(mods(old, key)) != set()
+    assert set(mods(old, "Old computers")) == {-4} and set(mods(old, "Enemy jammer")) == {2 * v for v in mods(new, "Enemy jammer")} and not mods(new, "Old computers")
+
+
+def test_glowing_guns_and_worn_out_parts():
+    steps, _ = tell([ship(defects=dict(glow="glow", worn="worn"))], [ship()]); dodges = [s for s in steps if s["k"] == "dodge"]
+    assert all(mods([s], "Glowing gun") == ([3] if s["s"] == 1 else []) for s in dodges) and {s["s"] for s in dodges} == {0, 1}
+    fixed = [(s["rolls"][0]["by"], int(s["h"].split("repairs ")[1].split()[0]), int(s["h"].split(", ")[1].split()[0]), s["s"]) for s in steps if s["k"] == "engineer" and "engineer repairs" in s["h"]]
+    assert all(n == by // (2 if who == 0 else 1) for by, n, left, who in fixed if left) and {who for *_, who in fixed} == {0, 1}
+
+
+def test_fire_hazard():
+    steps, out = tell([ship(defects=dict(tinder="tinder"))], [ship()], many=150); tries = [s for s in steps if s["k"] == "tinder"]; lit = [s for s in tries if s["tone"] == "bad"]
+    assert len(tries) > 40 and all(s["s"] == 0 for s in tries) and .15 < len(lit) / len(tries) < .55 and "190 base damage" in lit[0]["lines"][1] and any(s["k"] == "burning" for s in steps)
+
+
+def test_unstable_reactor():
+    steps, out = tell([ship("Stock Drekar", 5, defects=dict(boom="boom"))], [ship("Stock Clipper")], dict(ON, start=0)); booms = [s for s in steps if s["k"] == "explode"]
+    ends = [a for a, b in zip(steps, steps[1:] + [None]) if b is None or b["fight"] != a["fight"]]; lost = sum(q["state"] == 1 for s in ends for q in s["ships"][:5])
+    assert len({(s["fight"], s["s"]) for s in booms}) == lost == out[:5, E.O_BLOWN].sum() > 100 and out[5, E.O_BLOWN] == 0      # each ship that is knocked out, once
+    hurt = [(s, s["h"].split("damage to ")[1].split(" before")[0]) for s in booms if s["rolls"]]; assert all(s["ships"][s["s"]]["state"] == 1 for s in booms)
+    assert {n.startswith("Stock Drekar") for _, n in hurt} == {True, False} and len(hurt) > 50      # friends too
+
+
 def test_everything_at_once():
     everything = dict(dark=True, shell=True, radar=True, link=True, depth=True, spread=True)
-    steps, _ = tell([ship(crew="Trial: Raiders", **everything), ship("Stock Schooner", guns="strange", **everything), ship(trial.FIGHTER, 2)],
-                    [ship("Stock Drekar", 2, guns="bloom", crew="Trial: Expert", **everything), ship(guns="burst", goal="run", **everything)], dict(ON, surprise="critical"))
+    steps, _ = tell([ship(crew="Trial: Raiders", **everything), ship("Stock Schooner", guns="strange", defects=WORST, **everything), ship(trial.FIGHTER, 2)],
+                    [ship("Stock Drekar", 2, guns="bloom", defects=dict(WORST, power="weak"), crew="Trial: Expert", **everything), ship(guns="burst", goal="run", **everything)], dict(ON, surprise="critical"))
     assert len(kinds(steps)) > 25
 
 
@@ -238,5 +359,6 @@ def test_the_page_gets_the_trial_rules():
     q = A.data()["trial"]; assert q["fighter"]["price"] == 2500 and q["fighter"]["crew"]["alone"] and not q["fighter"]["problems"] and trial.FIGHTER not in [s["name"] for s in A.data()["ships"]]
     assert set(q["prices"]) == set(A.book.ships) and "spread" not in q["prices"]["Laser Pinnace"]["gear"] and "burst" in q["prices"]["Laser Pinnace"]["guns"]
     assert [x["key"] for x in q["tweaks"]] == ["siege"]
+    assert [k["key"] for k in q["defects"]] == [k[0] for k in trial.DEFECTS] and all(d["about"] and d["name"] for k in q["defects"] for d in k["degrees"])
     m = T.Match(*A.arrays([ship(dark=True, spread=True, radar=True, link=True)], [ship()], ON)[:3], None, 1); p = m.start_plan(); p[0, :, [E.P_SPREAD, E.P_STYLE, E.P_GIVE, E.P_SENSE]] = np.array([[99], [1], [1], [E.J_DARK | E.J_RADAR]])
     text = T.describe(m.S, p, 0, [0]); assert all(w in text for w in ("spread fire", "hide the next", "share sensors", "Deep Stealth", "defense radar"))

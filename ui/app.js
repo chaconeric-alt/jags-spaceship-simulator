@@ -33,7 +33,21 @@ const shipOf = n => data.ships.find(s => s.name === n) || (data.trial && data.tr
 /* what a ship costs with its trial gear, which counts only while the switch is on */
 function priceOf(x) {
   const s = shipOf(x.ship), p = trying() && data.trial.prices[x.ship]; if (!p) return s.price;
-  return s.price + Object.entries(x.trial.gear).reduce((t, [k, on]) => t + (on ? p.gear[k] || 0 : 0), 0) + (x.trial.guns ? p.guns[x.trial.guns] || 0 : 0);
+  return s.price + Object.entries(x.trial.gear).reduce((t, [k, on]) => t + (on ? p.gear[k] || 0 : 0), 0) + (x.trial.guns ? p.guns[x.trial.guns] || 0 : 0) + defectsOf(x).reduce((t, d) => t + p.defects[d.key], 0);
+}
+/* the defects a ship has, of those its hull and guns allow */
+function defectsOf(x) {
+  const p = trying() && data.trial.prices[x.ship]; if (!p || !p.defects) return [];
+  return data.trial.defects.flatMap(k => k.degrees.filter(d => x.trial.defects[k.key] === d.key && d.key in p.defects));
+}
+function defectForm(x, redraw, cost) {
+  const p = data.trial.prices[x.ship], set = (kind, key) => { if (key) x.trial.defects[kind] = key; else delete x.trial.defects[kind]; redraw(); };
+  const kinds = data.trial.defects.filter(k => k.degrees.some(d => d.key in p.defects)); if (!kinds.length) return null;
+  const many = kinds.filter(k => k.degrees.length > 1), one = kinds.filter(k => k.degrees.length === 1);
+  return h("fieldset.trial", null, h("legend", null, "Defects (Proxima culture)"),
+    many.map(k => h("label", { title: k.degrees.map(d => `${d.name}: ${d.about}`).join("\n") }, k.name + " ", choose(x.trial.defects[k.key] || "", [["", "Sound"], ...k.degrees.filter(d => d.key in p.defects).map(d => [d.key, `${d.name} (${cost(p.defects[d.key])})`])], v => set(k.key, v), k.name + " defect"))),
+    one.map(k => h("label", { title: k.degrees[0].about }, h("input", { type: "checkbox", checked: !!x.trial.defects[k.key], onchange: e => set(k.key, e.target.checked ? k.degrees[0].key : "") }), ` ${k.name} (${cost(p.defects[k.degrees[0].key])})`)),
+    defectsOf(x).map(d => h("p.muted", null, h("b", null, d.name + ": "), d.about)));
 }
 function trialForm(x, redraw) {
   const p = trying() && data.trial.prices[x.ship]; if (!p) return [];
@@ -41,11 +55,11 @@ function trialForm(x, redraw) {
   return [h("fieldset.trial", null, h("legend", null, "Trial rules"),
     data.trial.gear.filter(g => g.key in p.gear).map(g => h("label", { title: g.about }, h("input", { type: "checkbox", checked: !!x.trial.gear[g.key], onchange: e => { x.trial.gear[g.key] = e.target.checked; redraw(); } }), ` ${g.name} (${cost(p.gear[g.key])})`)),
     Object.keys(p.guns).length ? h("label", null, "Guns ", choose(x.trial.guns, [["", "As they are"], ...data.trial.guns.filter(g => g.key in p.guns).map(g => [g.key, `${g.name} (${cost(p.guns[g.key])})`])], v => { x.trial.guns = v; redraw(); }, "Trial guns")) : null,
-    [...on, ...(gun ? [gun] : [])].map(g => h("p.muted", null, h("b", null, g.name + ": "), g.about)))];
+    [...on, ...(gun ? [gun] : [])].map(g => h("p.muted", null, h("b", null, g.name + ": "), g.about))), defectForm(x, redraw, cost)].filter(Boolean);
 }
 function newEntry(name, count = 1) {
   const own = shipOf(name).crew, c = copy(own || data.crews[0]); if (!own) { c.pilot.bonus = c.engineer.bonus = 2; c.pilot.level = c.engineer.level = 2; }
-  return { ship: name, count, trial: { gear: {}, guns: "" }, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null, captain: c.captain, assistant: c.assistant, alone: c.alone }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
+  return { ship: name, count, trial: { gear: {}, guns: "", defects: {} }, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null, captain: c.captain, assistant: c.assistant, alone: c.alone }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
 }
 function statBlock(s) {
   const one = (l, v) => h("div", null, h("small", null, l), h("b", null, v));
