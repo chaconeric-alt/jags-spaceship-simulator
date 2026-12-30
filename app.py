@@ -265,7 +265,7 @@ class App:
             change["One-person"] = "Yes" if crew.get("alone") else "No"
             o = q.get("orders") or {}; f = {}
             if o.get("range") not in (None, "", "auto"): f[E.P_RANGE] = whole(o["range"], 0, 30, "Range to hold")
-            for key, column, top in (("posture", E.P_POST, 2), ("engineer", E.P_ENG, 5), ("gunnery", E.P_GUN, 1)):
+            for key, column, top in (("posture", E.P_POST, 2), ("engineer", E.P_ENG, E.E_FLY2), ("gunnery", E.P_GUN, 1)):
                 if o.get(key) not in (None, "", "auto"): f[column] = whole(o[key], 0, top, key.title())
             if not aboard: f[E.P_ENG] = E.E_NONE; f[E.P_FIX] = E.NEVER
             forced[g] = f; goal = GOALS.get(q.get("goal") or "cripple", E.CRIPPLE)
