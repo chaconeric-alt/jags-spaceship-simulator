@@ -179,7 +179,7 @@ def mounts(book, d):
             r = book.weapons[w]; needs = num(r.get("Hardpoints"), 1); split = num(r.get("Guns per hardpoint"), 1)
             if is_turret(book, w) or not needs or (len(rooms) > 1 and at != b): continue
             while q > 0:
-                on = min(q, split); q -= on; want.append((book.size(r) + (sheets.SPLIT_DOWN if split > 1 else 0), w, on, needs))
+                on = min(q, split); q -= on; want.append((book.size(r) + book.down(r), w, on, needs))
 
         def take(k, used, join=False):
             """The hardpoints for something of size k: one that is large enough, or two of the next size down joined."""
@@ -237,11 +237,19 @@ def hints(book, d):
     """Things worth knowing that break no rule."""
     found = []; hull = book.hulls[d["hull"]]; carried = d["missiles"] + d["rockets"] + d["parasites"]
     tubes = [w for w, _ in groups(d) if book.weapons[w]["Kind"] == "Launcher" and not num(book.weapons[w].get("Missiles per launch"))]
-    if tubes and not carried: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")
-    if carried and not tubes: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
+    kinds = {book.fires(book.weapons[w]) for w in tubes}; slow = d["missiles"] + d["parasites"]
+    if kinds == {1} or (carried and not tubes and not any(book.weapons[w].get("Fires") for w in book.weapons)) or 1 in kinds:
+        if tubes and not carried: found.append("The Missile Tube has nothing to fire. Set how many missiles, rockets or parasites are aboard.")
+        if carried and not tubes: found.append("Missiles, rockets and parasites need a Missile Tube to fire them.")
+    else:
+        if sheets.E.TUBE_SLOW in kinds and not slow: found.append("The Siege Tube has nothing to fire. Set how many missiles or parasites are aboard.")
+        if sheets.E.TUBE_FAST in kinds and not d["rockets"]: found.append("The Rocket Tube has nothing to fire. Set how many rockets are aboard.")
+        if slow and sheets.E.TUBE_SLOW not in kinds: found.append("Missiles and parasites need a Siege Tube to fire them.")
+        if d["rockets"] and sheets.E.TUBE_FAST not in kinds: found.append("Rockets need a Rocket Tube to fire them.")
     for (w, _), n in groups(d).items():
         each = num(book.weapons[w].get("Guns per hardpoint"), 1)
-        if n % each: found.append(f"A split hardpoint holds {each} of the {w}, and one of its hardpoints is not full.")
+        if n % each and book.weapons[w]["Kind"] == "Launcher": found.append(f"A hardpoint holds {each} of the {w}, and one of its hardpoints is not full.")
+        elif n % each: found.append(f"A split hardpoint holds {each} of the {w}, and one of its hardpoints is not full.")
     if d["canister"] and not d["flares"] + d["decoys"]: found.append("The Flare Canister has no flares or decoys to launch.")
     if d["marines"] > num(hull.get("Full crew")) - num(hull.get("Min crew")): found.append("There are more marines than berths left over by the smallest crew.")
     return found

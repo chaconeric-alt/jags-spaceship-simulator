@@ -66,7 +66,7 @@ def book(b):
             if name == "Strange matter torpedo": new["Burn damage"] = part(num(w["Damage"]), BURN)
             t.weapons[new["Weapon"]] = new
     for old, w in b.weapons.items():
-        if old.startswith("Missile Tube "): t.weapons["Depth charges" + old[len("Missile Tube"):]] = dict(w, Weapon="Depth charges" + old[len("Missile Tube"):], Price=0, Notes="Trial rules", **{"Shots per battle": CHARGES, "Depth charge": "Yes"})
+        if old.startswith(("Missile Tube ", "Rocket Tube ")): t.weapons["Depth charges " + old[-1]] = dict(w, Weapon="Depth charges " + old[-1], Price=0, Fires=None, Notes="Trial rules", **{"Shots per battle": CHARGES, "Depth charge": "Yes"})
     if BASE + " A" in b.weapons:
         t.weapons["Fighter gun"] = dict(b.weapons[BASE + " A"], Weapon="Fighter gun", Damage=60, Price=0, Notes="Trial rules")
         t.hulls[FIGHTER] = {"Hull": FIGHTER, "Class": sheets.LIGHT, "Price": 2500, "DP": 300}

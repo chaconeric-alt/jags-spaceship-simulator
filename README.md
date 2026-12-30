@@ -40,7 +40,7 @@ A group can keep its ships in one Google Sheet. The sheet's owner sets this up o
 
 Without the script, "Copy this ship into a spreadsheet by hand" on the design screen gives a row to paste into the Ships tab. To bring a sheet's ships into the viewer, download it as .xlsx and use **Load a ships spreadsheet**.
 
-The viewer keeps your ships in `My ships.xlsx`, inside its `app` folder on Windows. When you move to a new version, load that file into it. Leave out a file from version 1.5 or earlier, because its designs have the old prices.
+The viewer keeps your ships in `My ships.xlsx`, inside its `app` folder on Windows. When you move to a new version, load that file into it. Leave out a file from version 1.5 or earlier, because its designs have the old prices. A file from version 1.8 or earlier keeps the old missile rules, with one Missile Tube for everything.
 
 ## Longer studies
 

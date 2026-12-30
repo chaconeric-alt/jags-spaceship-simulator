@@ -93,7 +93,7 @@ class Book:
             G[E.G_MFUEL] = num(m.get("Rounds of fuel"), 10)
             G[E.G_MBLAST] = num(m.get("Proximity damage"), G[E.G_MDMG] // 10); G[E.G_MTARGET] = num(m.get("Targeting score"), 4)
         if "Parasite" in self.weapons: G[E.G_PARASITE] = num(self.weapons["Parasite"].get("Intensity"), G[E.G_PARASITE])
-        if r: G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
+        if r: G[E.G_RSPEED] = num(r.get("Speed (ticks/round)"), 1); G[E.G_RPEN] = num(r.get("Penalty to be shot down")); G[E.G_RBLAST] = num(r.get("Proximity damage"), G[E.G_RDMG] // 10)
         for rule, v in self.rules.items():
             setting, more = RULES[rule]; least = 0 if setting in ("G_LINE", "G_TRACK", "G_SCREEN", "G_FIGHT_ON", "G_GIVE_UP", "G_BURN_LIMIT", "G_ATTACK") else 1
             if num(v) + more < least: raise SystemExit(f'"{rule}" on the Rules tab must be {least - more} or more.')
@@ -144,8 +144,8 @@ class Book:
         if name not in self.weapons: raise SystemExit(f'No weapon called "{name}" on the Weapons tab.')
         w = self.weapons[name]
         if num(w.get("Missiles per launch")): return [index, num(w["Damage"]), 0, 1, 1000, 0, num(w.get("Rounds to recharge")), battery, 1, 0]      # it carries its own missiles
-        if w["Kind"] == "Launcher": return [index, self.missile_size(w), 0, 1, 1000, 0, 0, battery, 1, 0]
-        if w["Kind"] == "Ammo": raise SystemExit(f'{name} is ammunition. Fit a Missile Tube and set how many are carried.')
+        if w["Kind"] == "Launcher": return [index, self.missile_size(w), 0, 1, 1000, 0, 0, battery, self.fires(w), 0]
+        if w["Kind"] == "Ammo": raise SystemExit(f'{name} is ammunition. Fit a tube that fires it and set how many are carried.')
         return [index, num(w["Damage"]), int(w["Type"] == "PEN"), num(w["Shots per round"], 1), num(w["Km per -1 to hit"]),
                 num(w["To-hit bonus"]), num(w.get("Rounds to recharge")), battery, 0,
                 int(bool(re.search(r"laser|ion|plasma|rail cannon \(cap", name.lower())))]
@@ -175,7 +175,7 @@ class Book:
                 for w, q, c in guns:
                     row = self.weapons[w]; split = num(row.get("Guns per hardpoint"), 1)
                     if num(row.get("Point defense bonus")) or not num(row.get("Hardpoints"), 1) or (many and c != b): continue
-                    mounted += [self.size(row) + (SPLIT_DOWN if split > 1 else 0)] * -(-q // split) * num(row.get("Hardpoints"), 1)
+                    mounted += [self.size(row) + self.down(row)] * -(-q // split) * num(row.get("Hardpoints"), 1)
                 left = self.unmounted(mounted, room)
                 if left: found.append(f"{left} of its {f'battery {b} ' if many else ''}weapons {'has' if left == 1 else 'have'} no hardpoint. Each takes one of its own size or larger, or two of the next size down joined")
             for w, _, b in guns:
@@ -185,7 +185,7 @@ class Book:
             for d, n in smaller.items():
                 if n and big - d < -1: found.append(f"there is no hardpoint {d} size{'s' if d > 1 else ''} smaller than its own")
             for w, _ in fixed:
-                if self.size(self.weapons[w]) + (SPLIT_DOWN if num(self.weapons[w].get("Guns per hardpoint")) > 1 else 0) > big: found.append(f"the {w} is above its class, even with hardpoints joined")
+                if self.size(self.weapons[w]) + self.down(self.weapons[w]) > big: found.append(f"the {w} is above its class, even with hardpoints joined")
             for w in dict.fromkeys(w for w, _ in fixed):
                 many = sum(q for v, q in fixed if v == w)
                 if many > 1 and not num(self.weapons[w].get("Hardpoints"), 1): found.append(f"it has {many} of the {w}, which takes no hardpoint and is limited to one")
@@ -210,6 +210,18 @@ class Book:
         if name == LIGHT: return -1
         if name not in CLASSES: raise SystemExit(f'"{row["Class"]}" is not a class the simulator knows. It knows {", ".join(CLASSES)}.')
         return CLASSES.index(name)
+
+    @staticmethod
+    def down(row):
+        """How many sizes below its hardpoint a weapon is. Split guns are; several tubes that share a hardpoint are of its own size."""
+        return SPLIT_DOWN if num(row.get("Guns per hardpoint")) > 1 and row["Kind"] != "Launcher" else 0
+
+    @staticmethod
+    def fires(tube):
+        """What a tube fires, from its Fires column: siege missiles and parasites, rockets, or anything if it is blank."""
+        kind = str(tube.get("Fires") or "").strip().lower()
+        if kind not in ("", "missile", "rocket"): raise SystemExit(f'"{tube["Fires"]}" in the Fires column is not something a tube can fire. It can be Missile, Rocket or blank.')
+        return {"missile": E.TUBE_SLOW, "rocket": E.TUBE_FAST}.get(kind, 1)
 
     @staticmethod
     def letter(size):

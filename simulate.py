@@ -201,7 +201,7 @@ def upgrades(book, base):
     def go(what, **new):
         s = D.row(book, {**d, **new}); return what, s["Total price"] - was["Total price"], 0, 1, {c: v for c, v in s.items() if v != was.get(c) and c not in ("Ship", "Notes")}
     for w, r in book.weapons.items():
-        if r["Kind"] == "Ammo" or book.size(r) != size or w == d["guns"][0]["weapon"] or sheets.num(r.get("Guns per hardpoint")) > 1 or w.startswith(("Spinal", "Missile Tube")): continue
+        if r["Kind"] == "Ammo" or book.size(r) != size or w == d["guns"][0]["weapon"] or sheets.num(r.get("Guns per hardpoint")) > 1 or w.startswith(("Spinal", "Missile Tube", "Siege Tube", "Rocket Tube")): continue
         gun = lambda g: {**g, "weapon": w}; lance = dict(lance=True) if sheets.LANCE in w else {}
         if not sheets.num(r.get("Hardpoints"), 1): yield go(w, guns=d["guns"] + [gun(d["guns"][0])]); continue
         yield go(f"1x {w}", guns=[gun(d["guns"][0])] + d["guns"][1:], **lance)

@@ -34,7 +34,7 @@ def test_prices_by_class():
     assert [cost(h, armor=2) for h in ("Drekar", "Pinnace", "Schooner", "Clipper", "Galleon", "Cruiser", "Behemoth")] == [1350, 2700, 7300, 14600, 73000, 182000, 364500]
     assert [cost("Pinnace", hardening=n) for n in (1, 2, 3)] == [1200, 2500, 3900] and [cost("Clipper", hardening=n) for n in (1, 2, 3)] == [8640, 18360, 28620]      # a share of the hull's price
     assert [cost("Pinnace", engine=n) for n in (1, 2, 3)] == [950, 2000, 3150] and [cost("Pinnace", jammer=n) for n in (1, 2, 3)] == [50, 100, 150] and [cost("Galleon", ecm=n) for n in (1, 2, 3)] == [12150, 27000, 43000]
-    assert cost("Galleon", missiles=2, rockets=1, decoys=3, flares=1, marines=4) == 1200 + 240 + 4500 + 2000 + 400 and cost("Pinnace", lux=True, other=5) == 755
+    assert cost("Galleon", missiles=2, rockets=1, decoys=3, flares=1, marines=4) == 1200 + 600 + 4500 + 2000 + 400 and cost("Pinnace", lux=True, other=5) == 755
     assert cost("Pinnace", screen=True) == 0 and cost("Schooner", screen=True) == 800                  # only from Sloop class up
 
 
@@ -71,7 +71,7 @@ def test_mounts_agree_with_the_rules_check():
 
 def test_a_design_survives_the_sheet():
     d = D.clean(B, variant("Stock Galleon", name="Raid & <Run>", nitro=2, fuel=3, lux=True, extra=[1, 0, 0, 1], extras_in=2, flares=3, decoys=2, jammer=2, armor=1, shield=2, hardening=3, engine=1, ecm=2, **dict.fromkeys(set(D.GEAR), True), parasites=2, marines=3, rockets=1, missiles=4,
-                               guns=guns(("Plasma maul E", 1, 2), ("Missile Tube D", 2, 1), ("Autocannon C (split)", 1, 3), ("Point Defense Turret", 1, 5)), other=7, notes="For Tuesday."))
+                               guns=guns(("Plasma maul E", 1, 2), ("Rocket Tube D", 2, 1), ("Autocannon C (split)", 1, 3), ("Point Defense Turret", 1, 5)), other=7, notes="For Tuesday."))
     r = D.row(B, d); raw = D.write(RAW, d["name"], r); b = sheets.Book(io.BytesIO(raw))
     assert D.from_ship(b, d["name"]) == d and {n: s for n, s in b.ships.items() if n != d["name"]} == B.ships
     for c, v in r.items(): assert (b.ships[d["name"]][c] or 0) == pytest.approx(v or 0, abs=.01), c

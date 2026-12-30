@@ -15,7 +15,7 @@ except ImportError:  # still correct without numba, but hundreds of times slower
     def njit(*a, **k):
         return a[0] if a and callable(a[0]) else (lambda f: f)
 
-VERSION = "1.15"
+VERSION = "1.16"
 
 # ---- ship columns ---------------------------------------------------------
 SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
@@ -46,6 +46,7 @@ MOUNT = ("ship", "damage", "pen", "rof", "km", "bonus", "cooldown", "battery", "
          "pd", "strip", "salvo", "speed", "mpen", "heavy", "spread", "bloom", "burn", "fall", "depth")
 # ammo is how many times a gun can fire in one battle; 0 means no limit. reach is the longest shot in km; 0 means no limit.
 # damage of a launcher is the size of its missiles, as a percentage of a Pinnace's, and its intensity that of its parasites, 0 for the usual one
+# launcher is 1 for a tube that fires anything, TUBE_SLOW for one that fires siege missiles and parasites, and TUBE_FAST for one that fires rockets
 # pd is the bonus of a point defense turret against missiles. It shoots at nothing else, and spends 3 REA a shot instead of 5.
 # strip is how much more a hit takes off the power field, as a percentage of what the field absorbed.
 # spread to depth belong to the trial rules: the damage % of spread fire, 1 for a plasma bloom, the base damage of the burn a warhead starts,
@@ -53,6 +54,7 @@ MOUNT = ("ship", "damage", "pen", "rof", "km", "bonus", "cooldown", "battery", "
 # A launcher with a salvo carries its own missiles and fires that many at once. Its damage is then the damage of each, its ammo and
 # cooldown count launches, and speed (ticks a round), mpen (what makes them harder to shoot down) and heavy (1 for a torpedo) are its missiles'.
 W_SHIP, W_DMG, W_PEN, W_ROF, W_KM, W_BONUS, W_COOL, W_BAT, W_LAUNCH, W_ENERGY, W_INIT, W_REA, W_GUN, W_GUN_LV, W_AMMO, W_EFFECT, W_INT, W_REACH, W_PD, W_STRIP, W_SALVO, W_SPEED, W_MPEN, W_HEAVY, W_SPREAD, W_BLOOM, W_BURN, W_FALL, W_DEPTH = range(len(MOUNT))
+TUBE_SLOW, TUBE_FAST = 2, 3
 
 # What a weapon does when it hits. 0 is damage. The others are resisted attacks: the target rolls against the weapon's
 # Intensity, and the worse it fails, the worse the effect. A new kind of weapon gets its own number here and a branch in `afflict`.
@@ -93,17 +95,17 @@ SETTINGS = ("start", "max_rounds", "structure", "boarding_skill", "missile_range
             "protection", "parasite_intensity", "grip_cost", "burn_rounds", "escape_ticks", "past_limit", "suite_rea",
             "gambling", "fight_on", "called", "blow_up", "break_free", "nitro_pull", "burn_pull",
             "line_from", "line_every", "line_min", "track_from", "track_every", "track_max", "closing", "screen_bonus", "give_up",
-            "fuel", "burn_limit", "desperate_at", "run_dry", "burn_to_attack", "flank", "cold", "green", "stun")
+            "fuel", "burn_limit", "desperate_at", "run_dry", "burn_to_attack", "flank", "cold", "green", "stun", "rocket_speed", "rocket_penalty")
 (G_START, G_MAX, G_STRUCT, G_TEAM, G_MRANGE, G_MSPEED, G_MPEN, G_MMOD, G_MFUEL, G_MDMG,
  G_RDMG, G_CHARGED, G_MOFF, G_MBLAST, G_RBLAST, G_MTARGET, G_FLARE,
  G_SOFT, G_JAM, G_LOCK, G_HIDE, G_DECOY, G_PROTECT, G_PARASITE, G_GRIP, G_BURN, G_CLEAR, G_PAST, G_SUITE,
  G_GAMBLE, G_FIGHT_ON, G_CALLED, G_BLOW_UP, G_BREAK, G_NITRO_PULL, G_BURN_PULL,
  G_LINE, G_LINE_EVERY, G_LINE_MIN, G_TRACK, G_TRACK_EVERY, G_TRACK_MAX, G_CLOSING, G_SCREEN, G_GIVE_UP,
- G_FUEL, G_BURN_LIMIT, G_DESPERATE, G_DRY, G_ATTACK, G_FLANK, G_COLD, G_GREEN, G_STUN) = range(len(SETTINGS))
+ G_FUEL, G_BURN_LIMIT, G_DESPERATE, G_DRY, G_ATTACK, G_FLANK, G_COLD, G_GREEN, G_STUN, G_RSPEED, G_RPEN) = range(len(SETTINGS))
 DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 3, 50, 4000, 2, 1, 11, 5, 8,
                              1, 0, -6, 0, 1, 2, 4,
                              0, 1, 1, 0, 1, 12, 0, 4, 0,
-                             10, 3, 33, 1, 0, 0, 0, 0, 0], np.int64)
+                             10, 3, 33, 1, 0, 0, 0, 0, 0, 1, 0], np.int64)
 # flank to stun are the trial rules' surprise, and side 1 is the surprised one: whether side 0 comes from both sides, for how many rounds
 # side 1's guns and power field are down, for how many it can neither boost nor dodge, and for how many it cannot maneuver at all.
 # gambling lets captains take System Failure rolls. fight_on keeps a ship going after 16 or more disruption from one hit, with a
@@ -1173,7 +1175,8 @@ def fight(seed, S, W, plans, G, out, log):
                     if t < 0 or d > reach:
                         if rec: note_hold(log, ln, rnd, i, w, t, H_TARGET if t < 0 else H_RANGE, d, reach)
                         continue
-                    if W[w, W_SALVO] == 0 and ammo_m[i] + ammo_r[i] + ammo_p[i] <= 0:
+                    slow = W[w, W_LAUNCH] != TUBE_FAST; fast = W[w, W_LAUNCH] != TUBE_SLOW      # what this tube can fire
+                    if W[w, W_SALVO] == 0 and slow * (ammo_m[i] + ammo_p[i]) + fast * ammo_r[i] <= 0:
                         ready_at[w] = 10**9                # out of ammunition
                         if rec: note_hold(log, ln, rnd, i, w, t, H_AMMO, 0, 0)
                         continue
@@ -1211,8 +1214,8 @@ def fight(seed, S, W, plans, G, out, log):
                                     L = note(log, ln, rnd, EV_LAUNCH); L[2] = i; L[3] = t; L[4] = w; L[5] = ms[k, 2]; L[6] = k; L[7] = d; L[8] = ammo[w]; L[9] = 0
                                 break
                         continue
-                    para = ammo_p[i] > 0                   # parasites go first, to soften the target
-                    big = ammo_m[i] > 0 and (when != ROCKETS_FIRST or ammo_r[i] <= 0)
+                    para = slow and ammo_p[i] > 0          # parasites go first, to soften the target
+                    big = slow and ammo_m[i] > 0 and (when != ROCKETS_FIRST or not fast or ammo_r[i] <= 0)
                     if para: ammo_p[i] -= 1; big = True
                     elif big: ammo_m[i] -= 1
                     else: ammo_r[i] -= 1; out[i, O_ROCKET] += 1
@@ -1220,7 +1223,7 @@ def fight(seed, S, W, plans, G, out, log):
                     for k in range(ms.shape[0]):
                         if ms[k, 0] < 0:
                             slot = k
-                            ms[k, 0] = t; ms[k, 1] = d; ms[k, 9] = W[w, W_DMG]; ms[k, 12] = 0; ms[k, 10] = G[G_MSPEED]; ms[k, 11] = G[G_MPEN]
+                            ms[k, 0] = t; ms[k, 1] = d; ms[k, 9] = W[w, W_DMG]; ms[k, 12] = 0; ms[k, 10] = G[G_MSPEED] if big else G[G_RSPEED]; ms[k, 11] = G[G_MPEN] if big else G[G_RPEN]
                             ms[k, 2] = (G[G_MDMG] if big else G[G_RDMG]) * ms[k, 9] // 100; ms[k, 7] = (G[G_MBLAST] if big else G[G_RBLAST]) * ms[k, 9] // 100
                             ms[k, 3] = G[G_MFUEL]; ms[k, 4] = 0; ms[k, 6] = i; ms[k, 8] = (W[w, W_INT] or G[G_PARASITE]) if para else 0; slots[0] = max(slots[0], k + 1)
                             break
