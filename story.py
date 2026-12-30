@@ -220,7 +220,10 @@ class Story:
         self.add(self.phase, "ignite", i, f"Strange matter burns aboard {self.names[i]}", lines=[f"It does {e['fire']:,} base damage every round until the engineer puts it out."], tone="bad")
 
     def on_seized(self, e):
-        self.add(3, "seized", e["ship"], f"{self.names[e['ship']]}, {self.gun(e['gun'])} shuts down until the end of next round", lines=[f"The dice came up {e['dice']} before any modifiers, and this gun seizes under {e['need']}."], tone="bad")
+        self.add(3, "seized", e["ship"], f"{self.names[e['ship']]}, {self.gun(e['gun'])} shuts down " + ("until the end of next round" if e["rounds"] == 1 else f"for the next {e['rounds']} rounds"), lines=[f"The dice came up {e['dice']} before any modifiers, and this gun seizes under {e['need']}."], tone="bad")
+
+    def on_exposed(self, e):
+        self.phase = 0; self.add(0, "exposed", e["ship"], f"{self.names[e['ship']]}'s bare reactor floods the crew with radiation", lines=[f"Everyone rolls against CON 12, at -{e['intensity'] // 10} for Intensity {e['intensity']}. It happens once a fight, and only those who fail are listed."], tone="bad")
 
     def on_tinder(self, e):
         i = e["ship"]; self.ships[i]["fire"] += e["fire"]
@@ -292,8 +295,8 @@ class Story:
 
     def on_pilot(self, e):
         i = e["ship"]; lv = int(self.S[i, E.PILOT_LV]); total = e["pilot_sp"] + e["move_sp"]
-        r = roll("Pilot", e["dice"], [("Skill", e["bonus"])] + self.sick(i, e["dis"]) + eased(-e["dis"], e["eased"], lv) + [("Captain", e["lent"])])
-        lines = [f"The engines add {e['move_sp']}{' (Hard Burn +8 included)' if e['burning'] else ''}, which makes {total} to spend on moving or on Offense and Defense."] if e["move_sp"] else []
+        r = roll("Pilot", e["dice"], [("Skill", e["bonus"])] + self.sick(i, e["dis"]) + [("Loose governor", -e["loose"])] + eased(-e["dis"] - e["loose"], e["eased"], lv) + [("Captain", e["lent"])])
+        self.check(r, e["margin"], "a pilot roll"); lines = [f"The engines add {e['move_sp']}{' (Hard Burn +8 included)' if e['burning'] else ''}, which makes {total} to spend on moving or on Offense and Defense."] if e["move_sp"] else []
         lines += [f"REA left for {e['dodges']} dodge{'' if e['dodges'] == 1 else 's'} this round."]
         self.add(1, "pilot", i, f"{self.names[i]}'s pilot makes {e['pilot_sp']} success point{'' if e['pilot_sp'] == 1 else 's'}", [r], lines, "good" if r["ok"] else "bad")
 

@@ -22,6 +22,7 @@ GEAR = (
     ("spread", "Spread fire", "Free, autocannons only. +3 to hit for 40% damage, with no aiming."),
     ("depth", "Depth charges", f"A tube of its own with {CHARGES} charges. Dropped where a hidden ship was last seen, up to 6 ticks away. They do no damage, but light up everything within a tick."),
 )
+STUTTER = "stutter"
 DEFECTS = (   # What is wrong with ships of the Proxima culture. Each kind has one or more degrees, and a ship can have one of each kind.
     # key, name, price cut on a Pinnace (or for each class up to Clipper, where that was measured), the numbers it changes, what the page says
     ("engines", "Engines", (
@@ -29,7 +30,8 @@ DEFECTS = (   # What is wrong with ships of the Proxima culture. Each kind has o
         ("leaky2", "Leaky engines", (600, 1300, 4250, 6400), {"leak": 2}, "Enemies a tick or more away ignore 2 points of range penalty, or 4 with a working Sensor Suite."))),
     ("guns", "Guns", (
         ("seize6", "Seizing guns", (250, 800, 1800, 3300), {"seize": 6}, "A gun shuts down until the end of the next round on an unmodified roll under 6."),
-        ("seize8", "Seizing guns, bad", 1750, {"seize": 8}, "A gun shuts down until the end of the next round on an unmodified roll under 8."))),
+        ("seize8", "Seizing guns, bad", 1750, {"seize": 8}, "A gun shuts down until the end of the next round on an unmodified roll under 8."),
+        (STUTTER, "Stuttering lasers", 250, {}, "Lasers only, and the price cut is for each one. They do about 37% more damage (240 on a Pinnace), but one that rolls an unmodified 6 or less shuts down for the next two rounds, even if it hits."))),
     ("power", "Power plant", (
         ("weak", "Weak power plant", (550, 1250, 2500, 5950), {"strain": 1}, "In a round when the engineer boosts the engines or starts a Hard Burn, every gun is at -2 to hit."),
         ("either", "Boost or shoot", 2000, {"strain": 2}, "In a round when the engineer boosts the engines or starts a Hard Burn, no gun can fire."))),
@@ -44,8 +46,11 @@ DEFECTS = (   # What is wrong with ships of the Proxima culture. Each kind has o
     ("glow", "Glowing guns", (("glow", "Glowing guns", 250, {"glow": 3}, "The guns light up before they fire, so the target's dodge is at +3."),)),
     ("worn", "Worn-out parts", (("worn", "Worn-out parts", 250, {"worn": 1}, "Damage Control repairs 1 disruption for every 2 success points."),)),
     ("tinder", "Fire hazard", (("tinder", "Fire hazard", 250, {"tinder": 10}, "When a hit causes 8 or more disruption, 1 or 2 on 1d6 starts a fire worth 10% of the ship's DP."),)),
+    ("bare", "Bare reactor", (("bare", "Bare reactor", 0, {"thrust": 1, "bare": 10}, "1 more engine success point every round. In round 4 it floods the ship once with radiation of Intensity 10, and everyone aboard rolls CON at -1 or is wounded."),)),
+    ("governor", "Loose governor", (("governor", "Loose governor", 150, {"loose": 2}, "While the ship is disrupted, the pilot is at another -2 on the roll for success points."),)),
     ("boom", "Unstable reactor", (("boom", "Unstable reactor", 100, {"boom": 100}, "When the ship is knocked out it explodes, doing Impact damage equal to its DP to everything in the same tick, friend or foe."),)),
 )
+LOUD = (240, 175)                                  # a stuttering laser's damage, as a part of a normal one's
 GUN_DEFECTS = ("guns", "power", "glow")            # only for ships with a gun that does damage
 
 WEAPONS = {   # key: name, copied from, price and damage as (part, whole) of the original, what else changes, what the page says
@@ -98,6 +103,9 @@ def book(b):
             t.weapons[new["Weapon"]] = new
     for old, w in b.weapons.items():
         if old.startswith(("Missile Tube ", "Rocket Tube ")): t.weapons["Depth charges " + old[-1]] = dict(w, Weapon="Depth charges " + old[-1], Price=0, Fires=None, Notes="Trial rules", **{"Shots per battle": CHARGES, "Depth charge": "Yes"})
+    for old, w in b.weapons.items():
+        if old.startswith("Laser ") and not old.startswith(sheets.LANCE):
+            t.weapons["Stuttering l" + old[1:]] = dict(w, Weapon="Stuttering l" + old[1:], Damage=part(num(w["Damage"]), LOUD), Seize=7, Stall=1, Notes="Trial rules")
     if BASE + " A" in b.weapons:
         t.weapons["Fighter gun"] = dict(b.weapons[BASE + " A"], Weapon="Fighter gun", Damage=60, Price=0, Notes="Trial rules")
         t.hulls[FIGHTER] = {"Hull": FIGHTER, "Class": sheets.LIGHT, "Price": 2500, "DP": 300}
@@ -109,7 +117,12 @@ def book(b):
 
 def scale(t, ship):
     """What this ship pays for trial gear, as a share of what a Pinnace pays: the same steps as a stealth hull."""
-    size = t.size(t.hulls.get(ship.get("Hull"), {})); row = t.upgrades.get((sheets.LIGHT if size < 0 else sheets.CLASSES[size], "Stealth Hull", 1)); small = t.upgrades.get((sheets.CLASSES[0], "Stealth Hull", 1))
+    return step(t, t.size(t.hulls.get(ship.get("Hull"), {})))
+
+
+def step(t, size):
+    """What something of this class costs, as a share of what a Pinnace's costs."""
+    row = t.upgrades.get((sheets.LIGHT if size < 0 else sheets.CLASSES[size], "Stealth Hull", 1)); small = t.upgrades.get((sheets.CLASSES[0], "Stealth Hull", 1))
     return num(row["Price"]) / num(small["Price"]) if row and small else 1
 
 
@@ -127,8 +140,9 @@ def defect_prices(t, ship):
     """What each defect takes off this ship's price, as numbers below 0, by its key. Leaves out the ones that would change nothing."""
     if ship.get("Fighter") == "Yes": return {}
     armed = any(w in t.weapons and t.weapons[w]["Kind"] not in ("Launcher", "Ammo") and not t.weapons[w].get("Effect") and not D.is_turret(t, w) for _, w, _ in slots(ship))
+    lasers = sum(num(ship.get(q), 1) * step(t, t.size(t.weapons[w])) / num(t.weapons[w].get("Guns per hardpoint"), 1) for _, w, q in slots(ship) if "Stuttering l" + w[1:] in t.weapons)      # in lasers of a Pinnace's size
     size = t.size(t.hulls.get(ship.get("Hull"), {})) + 1; cut = lambda p: round(p * scale(t, ship)) if not isinstance(p, tuple) else p[size] if size < len(p) else round(p[1] * scale(t, ship))
-    return {key: -cut(price) for kind, _, degrees in DEFECTS if armed or kind not in GUN_DEFECTS for key, _, price, _, _ in degrees}
+    return {key: -round(price * lasers) if key == STUTTER else -cut(price) for kind, _, degrees in DEFECTS if armed or kind not in GUN_DEFECTS for key, _, price, _, _ in degrees if lasers or key != STUTTER}
 
 
 def flawed(t, s, chosen):
@@ -140,6 +154,9 @@ def flawed(t, s, chosen):
         if kind not in known or not isinstance(key, str) or key not in known[kind]: raise Problem("That is not one of the defects.")
         if key not in prices: raise Problem(f"{s['Ship']} cannot have that defect.")
         numbers.update(known[kind][key][3]); cut += prices[key]
+        if key == STUTTER:
+            for slot, w, _ in slots(s):
+                if "Stuttering l" + w[1:] in t.weapons: s[slot] = "Stuttering l" + w[1:]
         if kind == "hull":
             lost = num(s["DP"]) * 4 // 10; s["DP"] = num(s["DP"]) - lost; s["Buffer Points"] = num(s["Buffer Points"]) + lost // 2; s["Minor wound at"] = s["DP"] // 3
     if numbers: s["Defects"] = numbers
@@ -171,6 +188,7 @@ def fit(t, ship, want):
     if ship.get("Fighter") == "Yes" and (gear or key): raise Problem("A fighter has no room for other trial gear.")
     extra += flawed(t, s, want.get("defects") or {})
     if key:
+        if (want.get("defects") or {}).get("guns") == STUTTER: raise Problem("Stuttering lasers and trial guns cannot be fitted together.")
         if key not in WEAPONS: raise Problem("That is not one of the trial weapons.")
         more = gun_price(t, ship, key)
         if more is None: raise Problem(f"{ship['Ship']} has no gun that a {WEAPONS[key][0].lower()} can replace.")

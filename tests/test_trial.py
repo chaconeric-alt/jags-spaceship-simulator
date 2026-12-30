@@ -10,7 +10,7 @@ A = app.App()
 B = trial.book(A.book)
 CREW = {c["name"]: c for c in A.data()["crews"] + trial.CREWS}
 ON = dict(trial=True)
-WORST = {kind: degrees[-1][0] for kind, _, degrees in trial.DEFECTS}      # every defect at once
+WORST = {kind: degrees[min(1, len(degrees) - 1)][0] for kind, _, degrees in trial.DEFECTS}      # every defect at once
 
 
 def ship(name="Stock Pinnace", count=1, crew="Standard", goal="cripple", guns="", defects=None, **gear):
@@ -238,14 +238,43 @@ def test_prices_of_defects():
     assert price("Stock Pinnace", engines="leaky2") == -1300 and price("Stock Sloop", engines="leaky2") == -4250 and price("Stock Clipper", engines="leaky2") == -6400
     assert price("Stock Karve", old="old") == -225 and price("Stock Clipper", wiring="loose1") == -800 and price("Stock Galleon", power="weak") == -25000
     assert price("Stock Pinnace", guns="seize6", frame="frame1", boom="boom") == -1300 and price("Stock Pinnace", guns="", old=None) == 0
-    q = trial.offer(B, A.card)["prices"]; assert set(q["Stock Pinnace"]["defects"]) == {d[0] for _, _, degrees in trial.DEFECTS for d in degrees}
+    q = trial.offer(B, A.card)["prices"]; every = {d[0] for _, _, degrees in trial.DEFECTS for d in degrees}
+    assert set(q["Laser Pinnace"]["defects"]) == every and set(q["Stock Pinnace"]["defects"]) == every - {trial.STUTTER}      # it has no lasers
     for k, _, degrees in trial.DEFECTS:
-        for d in degrees: assert price("Stock Pinnace", **{k: d[0]}) == q["Stock Pinnace"]["defects"][d[0]] < 0
+        for d in degrees: p = q["Laser Pinnace"]["defects"][d[0]]; assert price("Laser Pinnace", **{k: d[0]}) == p and (p < 0 or d[0] == "bare" and p == 0)
     unarmed = dict(B.ships["Stock Pinnace"], **{f"Weapon {k}": None for k in sheets.SLOTS}); assert "seize6" not in trial.defect_prices(B, unarmed) and "old" in trial.defect_prices(B, unarmed)
     for want in ("x", {"engines": "seize6"}, {"nonsense": "old"}, {"engines": ["leaky1"]}):
         with pytest.raises(Problem): trial.fit(B, B.ships["Stock Pinnace"], dict(defects=want))
     with pytest.raises(Problem): trial.fit(B, B.ships[trial.FIGHTER], dict(defects=dict(old="old")))
     with pytest.raises(Problem): trial.fit(B, unarmed, dict(defects=dict(glow="glow")))
+
+
+def test_stuttering_lasers():
+    s = B.ships["Laser Pinnace"]; fit = lambda **slots: trial.fit(B, dict(s, **slots), dict(defects=dict(guns=trial.STUTTER))); cut = lambda **slots: sheets.num(s["Total price"]) - sheets.num(fit(**slots)["Total price"])
+    assert B.weapons["Stuttering laser B"]["Damage"] == 240 and "Stuttering laser B" not in A.book.weapons and not any("ance" in w for w in B.weapons if w.startswith("Stuttering"))
+    assert cut() == 500 and cut(**{"Weapon 1": "Laser A"}) == 250 and cut(**{"Weapon 1": "Laser C (military)"}) == 1000 and cut(**{"Weapon 1": "Laser B (split)", "Qty": 3}) == 250
+    mixed = fit(**{"Weapon 2": "Autocannon B", "Qty#2": 1, "Battery#2": 0}); assert (mixed["Weapon 1"], mixed["Weapon 2"]) == ("Stuttering laser B", "Autocannon B")
+    with pytest.raises(Problem): trial.fit(B, B.ships["Stock Pinnace"], dict(defects=dict(guns=trial.STUTTER)))
+    with pytest.raises(Problem): trial.fit(B, s, dict(guns="burst", defects=dict(guns=trial.STUTTER)))
+    W = A.arrays([ship("Laser Pinnace", defects=dict(guns=trial.STUTTER))], [ship("Laser Pinnace")], ON)[1]; plain = W[W[:, E.W_SHIP] == 1][0]; loud = W[0]
+    assert (loud[E.W_DMG], loud[E.W_SEIZE], loud[E.W_STALL]) == (240, 7, 1) and loud[E.W_ENERGY] == plain[E.W_ENERGY] == 1 and (np.delete(loud, [0, E.W_DMG, E.W_SEIZE, E.W_STALL]) == np.delete(plain, [0, E.W_DMG, E.W_SEIZE, E.W_STALL])).all()
+    steps, _ = tell([ship("Laser Pinnace", defects=dict(guns=trial.STUTTER))], [ship()]); down = {}
+    for s in steps:
+        if s["s"] != 0 or s["k"] not in ("shot", "intercept", "seized"): continue
+        gun = (s["fight"], s["h"].split(",")[1].split("(")[0].strip())
+        if s["k"] == "seized": assert last <= 6 and "next 2 rounds" in s["h"]; down[gun] = s["r"]
+        else: last = s["rolls"][0]["dice"]; assert s["r"] > down.get(gun, -9) + 2
+    assert len(down) > 20
+
+
+def test_bare_reactor_and_loose_governor():
+    bad = [ship(defects=dict(bare="bare", governor="governor"))]; S = A.arrays(bad, [ship()], ON)[0]; assert S[0, E.THRUST] == S[1, E.THRUST] + 1
+    steps, _ = tell(bad, [ship()]); lit = [s for s in steps if s["k"] == "exposed"]; hurt = [s for s in steps if s["k"] == "wounded" and mods([s], "Radiation") == [-1]]
+    assert len(lit) == len({s["fight"] for s in lit}) > 30 and all(s["s"] == 0 and s["r"] == 4 for s in lit) and len(hurt) > 10 and all(s["s"] == 0 and s["r"] == 4 for s in hurt if s["p"] == 0)
+    for s in steps:                             # only while the ship itself is disrupted, and only on the round's Pilot roll
+        if s["k"] == "pilot": assert mods([s], "Loose governor") == ([-2] if s["s"] == 0 and mods([s], "Disruption") else [])
+        else: assert not mods([s], "Loose governor")
+    assert mods(steps, "Loose governor")
 
 
 def test_shrunken_hull():

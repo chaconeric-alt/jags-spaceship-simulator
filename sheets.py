@@ -121,7 +121,7 @@ class Book:
         row += [num(hull.get("Cargo (tons)")), int(num(hull.get("Full crew")) >= BIG_CREW), 2 * yes("Aggressive Grappler"), yes("Boarding Penetrator"), num(s.get("Marines")),
                 2 * yes("Security System"), STATIONS.get(kind, 0), num(hull.get("Ticks from start"), 2), E.PARTS[part],
                 num(hull.get("Component DP")), num(hull.get("Component DR")), num(hull.get("Component PEN Def")),
-                num(s.get("Engine SP")), num(s.get("Missile Screen")), num(s.get("Extra fuel"))]
+                num(s.get("Engine SP")) + num(flaw.get("thrust")), num(s.get("Missile Screen")), num(s.get("Extra fuel"))]
         row += [num(c["Pilot bonus"]) * yes("Fighter"), yes("Deep Stealth"), yes("Polymer shell"), yes("Data link"), yes("Defense radar"), yes("Fighter")] + [num(flaw.get(k)) for k in E.SHIP[E.LEAK:]]      # trial rules: no spreadsheet has these columns yet
         guns = []
         for k in SLOTS:
@@ -137,7 +137,7 @@ class Book:
             if effect not in EFFECTS: raise SystemExit(f'"{w["Effect"]}" on the Weapons tab is not an effect the simulator knows. It knows {", ".join(EFFECTS)}.')
             g += [num(w.get("Shots per battle")), EFFECTS[effect], num(para.get("Intensity")), num(w.get("Max range (km)")) if effect != "damage" or w.get("Limited range") == "Yes" or num(w.get("Missiles per launch")) else 0,
                   num(w.get("Point defense bonus")), num(w.get("Extra field damage %")), num(w.get("Missiles per launch")), num(w.get("Speed (ticks/round)"), 1), num(w.get("Penalty to be shot down")), int(w.get("Torpedo") == "Yes")]
-            g += [num(s.get("Spread fire %")) if w["Weapon"].startswith("Autocannon") else 0, int(w.get("Bloom") == "Yes"), num(w.get("Burn damage")), num(w.get("Bursts spread after (ticks)")), int(w.get("Depth charge") == "Yes"), *((num(flaw.get(k)) if effect == "damage" else 0) for k in E.MOUNT[E.W_SEIZE:])]      # trial rules again
+            g += [num(s.get("Spread fire %")) if w["Weapon"].startswith("Autocannon") else 0, int(w.get("Bloom") == "Yes"), num(w.get("Burn damage")), num(w.get("Bursts spread after (ticks)")), int(w.get("Depth charge") == "Yes"), *((num(w.get(k.title()), num(flaw.get(k))) if effect == "damage" else 0) for k in E.MOUNT[E.W_SEIZE:])]      # trial rules again
         return row, guns
 
     def gun(self, name, index, battery):

@@ -45,7 +45,7 @@ function defectForm(x, redraw, cost) {
   const kinds = data.trial.defects.filter(k => k.degrees.some(d => d.key in p.defects)); if (!kinds.length) return null;
   const many = kinds.filter(k => k.degrees.length > 1), one = kinds.filter(k => k.degrees.length === 1);
   return h("fieldset.trial", null, h("legend", null, "Defects (Proxima culture)"),
-    many.map(k => h("label", { title: k.degrees.map(d => `${d.name}: ${d.about}`).join("\n") }, k.name + " ", choose(x.trial.defects[k.key] || "", [["", "Sound"], ...k.degrees.map(d => [d.key, `${d.name} (${cost(p.defects[d.key])})`])], v => set(k.key, v), k.name + " defect"))),
+    many.map(k => h("label", { title: k.degrees.map(d => `${d.name}: ${d.about}`).join("\n") }, k.name + " ", choose(x.trial.defects[k.key] || "", [["", "Sound"], ...k.degrees.filter(d => d.key in p.defects).map(d => [d.key, `${d.name} (${cost(p.defects[d.key])})`])], v => set(k.key, v), k.name + " defect"))),
     one.map(k => h("label", { title: k.degrees[0].about }, h("input", { type: "checkbox", checked: !!x.trial.defects[k.key], onchange: e => set(k.key, e.target.checked ? k.degrees[0].key : "") }), ` ${k.name} (${cost(p.defects[k.degrees[0].key])})`)),
     defectsOf(x).map(d => h("p.muted", null, h("b", null, d.name + ": "), d.about)));
 }

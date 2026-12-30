@@ -24,19 +24,20 @@ SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
         "capacitor", "nitro", "ecm", "goal", "asst", "asst_lv", "capt", "capt_lv", "solo", "flares",
         "sens_rea", "jammer", "stealth", "decoys", "firewall", "slick", "shielding", "parasites",
         "cargo", "decks", "grapple", "penetrator", "marines", "security", "station", "leash", "expose", "exp_dp", "exp_dr", "exp_pen",
-        "thrust", "screen", "extra_fuel", "evade", "dark", "shell", "link", "radar", "fighter", "leak", "old", "brittle", "soft", "strain", "tinder", "boom", "worn")
+        "thrust", "screen", "extra_fuel", "evade", "dark", "shell", "link", "radar", "fighter", "leak", "old", "brittle", "soft", "strain", "tinder", "boom", "worn", "loose", "bare")
 (SIDE, GROUP, DP, BP, FIELD, DR, PEN, MOVE, OFF, DEF, PILOT, PILOT_LV, PILOT_REA, ENG, ENG_LV,
  SENS, SENS_LV, MISSILES, ROCKETS, RECHARGE, SUITE, FLYWHEEL,
  CAPACITOR, NITRO, ECM, GOAL, ASST, ASST_LV, CAPT, CAPT_LV, SOLO, FLARES,
  SENS_REA, JAMMER, STEALTH, DECOYS, FIREWALL, SLICK, SHIELDING, PARASITES,
  CARGO, DECKS, GRAPPLE, PENETRATOR, MARINES, SECURITY, STATION, LEASH, EXPOSE, EXP_DP, EXP_DR, EXP_PEN,
- THRUST, SCREEN, EXTRA_FUEL, EVADE, DARK, SHELL, LINK, RADAR, FIGHTER, LEAK, OLD, BRITTLE, SOFT, STRAIN, TINDER, BOOM, WORN) = range(len(SHIP))
+ THRUST, SCREEN, EXTRA_FUEL, EVADE, DARK, SHELL, LINK, RADAR, FIGHTER, LEAK, OLD, BRITTLE, SOFT, STRAIN, TINDER, BOOM, WORN, LOOSE, BARE) = range(len(SHIP))
 # evade to fighter belong to the trial rules (trial.py) and are 0 on every ship in the spreadsheet: a fighter pilot's Evasion pool, Deep Stealth,
 # a polymer shell (its Buffer Points are in bp), a data link, a defense radar, and 1 for a fighter.
 # leak to worn are the trial rules' defects: points of range penalty that enemies a tick or more away ignore (double with a working Sensor Suite);
 # what old computers take off the sensor operator's skill, already taken off sens (enemy ECM, stealth and jammers also count double); extra disruption;
 # what comes off structure rolls; what boosting the engines does to the guns, 1 for -2 to hit and 2 for no fire at all; the fire a bad hit may start, as a
-# percentage of DP; the damage a knocked-out ship does to its tick when it explodes, also as a percentage of DP; and 1 if Damage Control does half as much.
+# percentage of DP; the damage a knocked-out ship does to its tick when it explodes, also as a percentage of DP; 1 if Damage Control does half as much;
+# what the pilot loses besides while the ship is disrupted; and the Intensity of the radiation a bare reactor gives off in round BARE_ROUND (its extra thrust is in thrust).
 # cargo is tons carried; decks is 1 for a crew big enough to be spread over several; grapple is points above the usual 12;
 # station is 0 for a ship, 1 for a small or medium station and 2 for a large one, which may move leash ticks from its start;
 # expose is the part of the ship that can be aimed at (see PARTS), with its own DP and armor;
@@ -47,18 +48,18 @@ CRIPPLE, ESCAPE, BOARD, CRIPPLE_OR_RUN = 0, 1, 2, 3
 # ---- weapon mount columns (one row per gun, each with its own gunner) -------------
 MOUNT = ("ship", "damage", "pen", "rof", "km", "bonus", "cooldown", "battery", "launcher", "energy",
          "init", "rea", "gun", "gun_lv", "ammo", "effect", "intensity", "reach",
-         "pd", "strip", "salvo", "speed", "mpen", "heavy", "spread", "bloom", "burn", "fall", "depth", "seize", "glow")
+         "pd", "strip", "salvo", "speed", "mpen", "heavy", "spread", "bloom", "burn", "fall", "depth", "seize", "stall", "glow")
 # ammo is how many times a gun can fire in one battle; 0 means no limit. reach is the longest shot in km; 0 means no limit.
 # damage of a launcher is the size of its missiles, as a percentage of a Pinnace's, and its intensity that of its parasites, 0 for the usual one
 # launcher is 1 for a tube that fires anything, TUBE_SLOW for one that fires siege missiles and parasites, and TUBE_FAST for one that fires rockets
 # pd is the bonus of a point defense turret against missiles. It shoots at nothing else, and spends 3 REA a shot instead of 5.
 # strip is how much more a hit takes off the power field, as a percentage of what the field absorbed.
 # spread to depth belong to the trial rules: the damage % of spread fire, 1 for a plasma bloom, the base damage of the burn a warhead starts,
-# the ticks after which a burst cannon loses 4 a tick, and 1 for a tube of depth charges. seize and glow are defects: a roll to hit under this number
-# shuts the gun down until the end of the next round, and what its glow adds to a dodge.
+# the ticks after which a burst cannon loses 4 a tick, and 1 for a tube of depth charges. seize to glow are defects: a roll to hit under this number
+# shuts the gun down, for the next round and as many more as stall says; and what its glow adds to a dodge.
 # A launcher with a salvo carries its own missiles and fires that many at once. Its damage is then the damage of each, its ammo and
 # cooldown count launches, and speed (ticks a round), mpen (what makes them harder to shoot down) and heavy (1 for a torpedo) are its missiles'.
-W_SHIP, W_DMG, W_PEN, W_ROF, W_KM, W_BONUS, W_COOL, W_BAT, W_LAUNCH, W_ENERGY, W_INIT, W_REA, W_GUN, W_GUN_LV, W_AMMO, W_EFFECT, W_INT, W_REACH, W_PD, W_STRIP, W_SALVO, W_SPEED, W_MPEN, W_HEAVY, W_SPREAD, W_BLOOM, W_BURN, W_FALL, W_DEPTH, W_SEIZE, W_GLOW = range(len(MOUNT))
+W_SHIP, W_DMG, W_PEN, W_ROF, W_KM, W_BONUS, W_COOL, W_BAT, W_LAUNCH, W_ENERGY, W_INIT, W_REA, W_GUN, W_GUN_LV, W_AMMO, W_EFFECT, W_INT, W_REACH, W_PD, W_STRIP, W_SALVO, W_SPEED, W_MPEN, W_HEAVY, W_SPREAD, W_BLOOM, W_BURN, W_FALL, W_DEPTH, W_SEIZE, W_STALL, W_GLOW = range(len(MOUNT))
 TUBE_SLOW, TUBE_FAST = 2, 3
 
 # What a weapon does when it hits. 0 is damage. The others are resisted attacks: the target rolls against the weapon's
@@ -153,7 +154,7 @@ EVENTS = {
     "situation": "ship target situation distance",
     "run": "ship dp_lost",
     "engineer": "ship order repairing dice bonus margin fixed dis gained fly field charge burn before eased lent assist fuel burns",
-    "pilot": "ship dice bonus dis eased margin pilot_sp move_sp dodges burning lent",
+    "pilot": "ship dice bonus dis eased margin pilot_sp move_sp dodges burning lent loose",
     "sensors": "ship dice bonus dis eased margin lent jam jobs decoys",
     "nitro": "ship left",
     "initiative": "ship gun dice bonus",
@@ -211,16 +212,17 @@ EVENTS = {
     "evade": "ship by margin after left",
     "ignite": "ship by fire",
     "link": "ship friend what",
-    "seized": "ship gun dice need",
+    "seized": "ship gun dice need rounds",
     "tinder": "ship dice fire",
     "explode": "ship target dice base total phase",
+    "exposed": "ship intensity",
 }
 (EV_STATE, EV_ESCAPE, EV_SITUATION, EV_RUN, EV_ENGINEER, EV_PILOT, EV_SENSORS, EV_NITRO, EV_INIT, EV_MISSILE,
  EV_BID, EV_TICK, EV_ALLOCATE, EV_DOGFIGHT, EV_HOLD, EV_SHOT, EV_DODGE, EV_DAMAGE, EV_HIT, EV_LOCK, EV_LAUNCH,
  EV_INTERCEPT, EV_LEAVE, EV_FUEL, EV_CAPTAIN, EV_ASSISTANT, EV_OVERRUN, EV_FLARE, EV_SOFTKILL, EV_DECOYED,
  EV_RESIST, EV_HELD, EV_RELEASE, EV_FREE, EV_PURGE,
  EV_FAILURE, EV_WOUNDED, EV_BURNING, EV_FIX, EV_LASTING, EV_RAM, EV_DOCK, EV_BREACH, EV_BOARDERS, EV_SEIZE, EV_UNDOCK, EV_CLAMP, EV_PART_HIT, EV_CONVERGE, EV_SCREEN, EV_STRIPPED, EV_GAVEUP,
- EV_DARK, EV_SHOWN, EV_RAISED, EV_SHED, EV_LOSTLOCK, EV_BLOOM, EV_SWEPT, EV_CHARGE, EV_EVADE, EV_IGNITE, EV_LINK, EV_SEIZED, EV_TINDER, EV_EXPLODE) = range(len(EVENTS))
+ EV_DARK, EV_SHOWN, EV_RAISED, EV_SHED, EV_LOSTLOCK, EV_BLOOM, EV_SWEPT, EV_CHARGE, EV_EVADE, EV_IGNITE, EV_LINK, EV_SEIZED, EV_TINDER, EV_EXPLODE, EV_EXPOSED) = range(len(EVENTS))
 LOG_WIDTH = 2 + max(len(v.split()) for v in EVENTS.values())
 BY_FIRING, BY_CONTACT, BY_CHARGE = range(3)       # what gave away a ship that had gone dark
 M_CLOSER, M_ARRIVED, M_EVADED, M_HIT, M_SPENT, M_BLAST, M_FOOLED = range(7)     # what happened to a missile
@@ -248,6 +250,7 @@ HARM = ("gamble", "engine", "sensors", "guns", "engine_hits", "hull_hits", "crew
 (A_GAMBLE, A_ENGINE, A_SENSORS, A_GUNS, A_ENGINE_HITS, A_HULL, A_CREW, A_CARGO, A_BLUR, A_FIRE, A_LIT, A_LASTING, A_DOCK, A_HELD,
  A_BREACH, A_BRIDGE, A_SECURITY, A_COMPUTER, A_PARTY, A_BLOWN, A_PART, A_PART_OUT, A_CLAMP, A_WOUND) = range(24)
 GONE = 10**9
+BARE_ROUND = 4                                                # when a bare reactor irradiates its crew, once a fight
 POSTS = (PILOT, ENG, SENS, CAPT, ASST)                        # the crew who can be wounded, besides the gunners
 # What a System Failure roll takes out, in the order of the book's table. PARTS are the ones that can be an exposed component
 (Y_BLOWN, Y_ENGINE, Y_CREW, Y_HULL, Y_LIFE, Y_GUNS, Y_SENSORS, Y_CARGO) = range(8)
@@ -663,6 +666,12 @@ def fight(seed, S, W, plans, G, out, log):
         result = verdict(S, state)
         if result: break
 
+        if rnd == BARE_ROUND:
+            for i in range(ns):
+                if state[i] or S[i, BARE] == 0: continue
+                if rec: L = note(log, ln, rnd, EV_EXPOSED); L[2] = i; L[3] = S[i, BARE]
+                crew_hit(i, S[i, BARE], S, W, hx, mfx, rnd, log, ln)
+
         # ---- choose targets, read the situation
         for i in range(ns):
             if state[i]: continue
@@ -804,7 +813,8 @@ def fight(seed, S, W, plans, G, out, log):
             die = roll()
             extra = lent[i] if help_to == TO_PILOT else 0
             sick = dis[i] + fx[i, F_VIRUS]         # a systems virus is one more penalty on every roll
-            m = die + S[i, PILOT] + eased(-sick, S[i, PILOT_LV]) + extra - 10
+            wild = S[i, LOOSE] if dis[i] > 0 else 0      # a loose governor makes a disrupted ship harder to fly
+            m = die + S[i, PILOT] + eased(-sick - wild, S[i, PILOT_LV]) + extra - 10
             pilot_sp[i] = max(0, m)
             dodges[i] = max(0, (S[i, PILOT_REA] - 5) // 5)
             if S[i, SIDE] == 1 and rnd <= G[G_GREEN]: move_sp[i] = 0; dodges[i] = 0
@@ -813,8 +823,8 @@ def fight(seed, S, W, plans, G, out, log):
             if hx[i, A_ENGINE] and not S[i, SOLO]: dodges[i] = 0
             if rec:
                 L = note(log, ln, rnd, EV_PILOT)
-                L[2] = i; L[3] = die; L[4] = S[i, PILOT]; L[5] = sick; L[6] = eased(-sick, S[i, PILOT_LV]); L[7] = m
-                L[8] = pilot_sp[i]; L[9] = move_sp[i]; L[10] = dodges[i]; L[11] = burning[i]; L[12] = extra
+                L[2] = i; L[3] = die; L[4] = S[i, PILOT]; L[5] = sick; L[6] = eased(-sick - wild, S[i, PILOT_LV]); L[7] = m
+                L[8] = pilot_sp[i]; L[9] = move_sp[i]; L[10] = dodges[i]; L[11] = burning[i]; L[12] = extra; L[13] = wild
             die = roll()
             extra = lent[i] if help_to == TO_SENSORS else 0
             sensing[i, 0] = die; sensing[i, 1] = extra; sensing[i, 2] = 0
@@ -1768,9 +1778,9 @@ def hit_part(t, src, w, d, base, rnd, S, W, G, field, bp, dp_lost, dis, state, h
 
 @njit(cache=True)
 def seize(w, i, die, rnd, W, ready_at, log, ln, rec):
-    """A gun with a defect shuts down on a poor roll, until the end of the next round."""
-    ready_at[w] = max(ready_at[w], rnd + 2)
-    if rec: L = note(log, ln, rnd, EV_SEIZED); L[2] = i; L[3] = w; L[4] = die; L[5] = W[w, W_SEIZE]
+    """A gun with a defect shuts down on a poor roll, until the end of the next round or longer."""
+    ready_at[w] = max(ready_at[w], rnd + 2 + W[w, W_STALL])
+    if rec: L = note(log, ln, rnd, EV_SEIZED); L[2] = i; L[3] = w; L[4] = die; L[5] = W[w, W_SEIZE]; L[6] = 1 + W[w, W_STALL]
 
 
 @njit(cache=True)

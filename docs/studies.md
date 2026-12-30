@@ -111,12 +111,15 @@ These are for the Proxima culture, whose ships are cheap and old. Any ship can h
 | Glowing guns | $250 | The target's dodge is at +3 | -3 |
 | Worn-out parts | $250 | Damage Control repairs 1 disruption for every 2 success points | -3 |
 | Fire hazard | $250 | When a hit causes 8 or more disruption, 1 or 2 on 1d6 starts a fire worth 10% of the ship's DP | -2 |
+| Stuttering lasers | $250 for each laser | Lasers do about 37% more damage (240 on a Pinnace), but one that rolls an unmodified 6 or less shuts down for the next two rounds, even if it hits | -3 with two lasers |
 | Loose wiring | $200 | +1 to any disruption inflicted | -2 |
+| Loose governor | $150 | While the ship is disrupted, the pilot is at another -2 on the roll for success points | 0 to -3 |
+| Bare reactor | none | 1 more engine success point every round. In round 4 it floods the ship once with radiation of Intensity 10, and everyone aboard rolls CON at -1 or is wounded | -2 to +4, too close to tell |
 | Unstable reactor | $100 | When the ship is knocked out it explodes, doing Impact damage equal to its DP to everything in the same tick, friend or foe. A ship that runs out of fuel or is captured does not | -1 |
 
 Other classes pay in the usual steps, except where the effect was measured: leaky engines are worth $600 on light craft, $4,250 on a Sloop and $6,400 on a Clipper; a weak power plant $550, $2,500 and $5,950; a bad weak frame $500, $1,750 and $2,800; and seizing guns $250, $1,800 and $3,300. Prices for a Galleon and larger were never tested.
 
-Each defect was fitted to laser, autocannon and canister Pinnaces and fought against eight other Pinnaces, with the Everyday crew, starting 6 ticks apart, 6,000 fights each. Averages are good to 1 to 3 points. Price cuts are close to additive on Pinnaces and Sloops. An even swap of DP for Buffer Points is not on the list, because it makes most ships stronger.
+Each defect was fitted to laser, autocannon and canister Pinnaces and fought against eight other Pinnaces, with the Everyday crew, starting 6 ticks apart, 6,000 fights each. Averages are good to 1 to 3 points. Stuttering lasers, the loose governor and the bare reactor are Marco's, and were tested on their own on one or two Pinnaces against eight others, one run each. Price cuts are close to additive on Pinnaces and Sloops. An even swap of DP for Buffer Points is not on the list, because it makes most ships stronger.
 
 The five trial crews run from Everyday to Elite. Each beat the one below it in 70% to 93% of fights, on ships from Drekar to Galleon.
 
