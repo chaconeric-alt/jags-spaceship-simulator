@@ -238,7 +238,7 @@ def test_the_log_adds_up_at_the_draft_pace(a, b):
 def test_a_tube_fires_missiles_and_parasites_of_its_own_size():
     G = BOOK.settings(); assert G[E.G_MDMG] == BOOK.weapons["Missile B"]["Damage"] and G[E.G_RDMG] == BOOK.weapons["Rocket B"]["Damage"]
     for z, ship in (("A", "Stock Drekar"), ("B", "Stock Pinnace"), ("D", "Stock Clipper"), ("G", "Stock Behemoth")):
-        row, guns = BOOK.ship(ship, "Everyday crew", 0, 0, E.CRIPPLE, 0, {"Weapon 1": f"Missile Tube {z}", "Qty": 1})
+        row, guns = BOOK.ship(ship, "Everyday crew", 0, 0, E.CRIPPLE, 0, {"Weapon 1": f"Siege Tube {z}", "Qty": 1})
         assert abs(guns[0][E.W_DMG] * G[E.G_MDMG] / 100 / BOOK.weapons[f"Missile {z}"]["Damage"] - 1) < .01 and guns[0][E.W_INT] == BOOK.weapons[f"Parasite {z}"]["Intensity"]
 
 
@@ -259,7 +259,7 @@ def test_every_class_has_the_extra_gear():
     ups = [r for r in openpyxl.load_workbook(SHEET, data_only=True)["Upgrades"].iter_rows(min_row=2, values_only=True) if r[0]]
     for gear in ("Flywheel", "Capacitor", "Nitro charge", "Stealth Hull", "Shield Recharge", "Flare Canister", "Flare", "Decoy", "Jammer", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Boarding Penetrator", "Marine", "Missile", "Rocket", "Parasite"):
         costs = [r[4] for r in ups if r[2] == gear]; assert len(costs) == 7 and costs == sorted(costs) and costs[0] > 0
-    for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance", "Spinal Rail Cannon", "Missile Tube", "Missile", "Rocket", "Parasite"):
+    for w in ("Targeting Virus", "Systems Virus", "Tractor Beam", "Harpoon", "EMP Cannon, weapons", "EMP Cannon, sensors", "Heavy EMP Cannon", "Knife Laser", "Laser Lance", "Spinal Rail Cannon", "Siege Tube", "Rocket Tube", "Missile", "Rocket", "Parasite"):
         rows = [BOOK.weapons[f"{w} {z}"] for z in "ABCDEFG"]; assert [BOOK.size(r) for r in rows] == list(range(-1, 6)) and all(a["Price"] < b["Price"] for a, b in zip(rows, rows[1:]))
     ws = openpyxl.load_workbook(SHEET)["Ships"]; head = [c.value for c in ws[2]]; f = ws.cell(3, head.index("Upgrades $") + 1).value
     for c in head[head.index("Notes") + 1:]: assert c == "Other cost" or f"{openpyxl.utils.get_column_letter(head.index(c) + 1)}3" in f, c      # each column is in the price
@@ -276,7 +276,7 @@ def test_filling_hardpoints():
 def test_a_split_hardpoint_holds_three_guns_two_sizes_down():
     def wrong(q): return BOOK.problems("Stock Schooner", {**BOOK.ships["Stock Schooner"], "Weapon 1": "Autocannon A (split)", "Qty": q})
     assert not wrong(3) and wrong(4)                                       # it has one size C hardpoint
-    splits = {n: w for n, w in BOOK.weapons.items() if sheets.num(w.get("Guns per hardpoint")) > 1}; assert len(splits) == 40
+    splits = {n: w for n, w in BOOK.weapons.items() if sheets.num(w.get("Guns per hardpoint")) > 1 and w["Kind"] == "Gun"}; assert len(splits) == 40
     for n, w in splits.items():
         gun, z = n[:-10], n[-9]; plain = BOOK.weapons[f"{gun} {z}"]; full = BOOK.weapons[f"{gun} {chr(ord(z) + 2)}"]
         assert abs(3 * w["Price"] - full["Price"]) <= 2 and all(w[k] == plain[k] for k in ("Damage", "Class", "Shots per round", "To-hit bonus"))
@@ -312,3 +312,21 @@ def test_one_battery_to_a_target(foes, most):
             if not any(x == r for x, _ in out): assert all(len(b) == 1 for b in targets.values()), (seed, r, targets)
             seen = max(seen, len(set().union(*targets.values())))
     assert seen == most
+
+
+def test_two_siege_tubes_fit_on_a_hardpoint():
+    fit = lambda **k: BOOK.problems("x", dict(BOOK.ships["Stock Pinnace"], **{**{f"Weapon {j}": None for j in sheets.SLOTS}, "Battery": 0, **k})); points = sum(sum(b.values()) for b in BOOK.batteries(BOOK.hulls[BOOK.ships["Stock Pinnace"]["Hull"]]))
+    assert not fit(**{"Weapon 1": "Siege Tube B", "Qty": 2 * points}) and fit(**{"Weapon 1": "Siege Tube B", "Qty": 2 * points + 1})
+    assert not fit(**{"Weapon 1": "Rocket Tube B", "Qty": points}) and fit(**{"Weapon 1": "Rocket Tube B", "Qty": points + 1})
+    for z in "ABCDEFG": assert BOOK.weapons[f"Siege Tube {z}"]["Price"] * 2 == BOOK.weapons[f"Rocket Tube {z}"]["Price"] and BOOK.weapons[f"Rocket {z}"]["Damage"] == round(.15 * BOOK.weapons[f"Missile {z}"]["Damage"])
+
+
+def test_siege_tubes_and_rocket_tubes_keep_to_their_own_ammunition():
+    G = BOOK.settings(); assert (G[E.G_MSPEED], G[E.G_MPEN], G[E.G_RSPEED], G[E.G_RPEN]) == (1, 0, 3, -6)
+    seen = {}
+    for tubes, load in ((("Siege Tube B",), dict(Rockets=9)), (("Rocket Tube B",), dict(Missiles=9, Parasites=9)), (("Siege Tube B", "Rocket Tube B"), dict(Rockets=5, Missiles=3, Parasites=2))):
+        fitted = {**{f"Weapon {k}": None for k in sheets.SLOTS}, "Weapon 1": tubes[0], "Qty": 1, "Battery": 0, **{f"{k} carried": v for k, v in load.items()}}
+        if len(tubes) > 1: fitted.update({"Weapon 2": tubes[1], "Qty#2": 1, "Battery#2": 0})
+        a, x = BOOK.ship("Stock Pinnace", "Everyday crew", 0, 0, E.CRIPPLE, 0, fitted); b, y = BOOK.ship("Stock Pinnace", "Everyday crew", 1, 1, E.CRIPPLE, 0)
+        S = np.array([a, b], np.int64); W = np.array(x + y, np.int64); m = T.Match(S, W, G, {}, 1); n = 400; out = E.simulate(n, 1, S, W, m.start_plan()[None], G)[2]; seen[len(seen)] = out[0, E.O_LAUNCH] / n, out[0, E.O_ROCKET] / n
+    assert seen[0] == seen[1] == (0, 0) and 0 < seen[2][1] <= 5 and seen[2][0] - seen[2][1] <= 5 and seen[2][0] > seen[2][1]
