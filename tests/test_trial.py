@@ -211,24 +211,20 @@ def test_surprise_helps_the_attacker():
     assert share[4] > share[3] > share[1] > share[0] and share[2] > share[1]
 
 
-def test_missile_rules_change_only_when_ticked():
-    plain = A.arrays([ship()], [ship()], ON)[2]; off = A.arrays([ship()], [ship()], dict(ON, trial=False, tweaks=["screen", "siege"]))[2]
-    assert plain[E.G_SCREEN] == off[E.G_SCREEN] == 4 and plain[E.G_MPEN] == off[E.G_MPEN] == 0
-    for tick, bonus, penalty in ((["screen"], 0, 0), (["siege"], 4, -3), (["screen", "siege"], 0, -3)):
-        G = A.arrays([ship()], [ship()], dict(ON, tweaks=tick))[2]; assert (G[E.G_SCREEN], G[E.G_MPEN]) == (bonus, penalty)
-        assert (np.delete(G, [E.G_SCREEN, E.G_MPEN]) == np.delete(plain, [E.G_SCREEN, E.G_MPEN])).all()
-    for bad in (["nothing"], "screen", [["screen"]], {"screen": 1}):
+def test_siege_missiles_change_only_when_ticked():
+    plain = A.arrays([ship()], [ship()], ON)[2]; off = A.arrays([ship()], [ship()], dict(ON, trial=False, tweaks=["siege"]))[2]
+    assert plain[E.G_SCREEN] == 0 and plain[E.G_MPEN] == off[E.G_MPEN] == 0
+    G = A.arrays([ship()], [ship()], dict(ON, tweaks=["siege"]))[2]; assert G[E.G_MPEN] == -3 and (np.delete(G, E.G_MPEN) == np.delete(plain, E.G_MPEN)).all()
+    for bad in (["nothing"], "siege", [["siege"]], {"siege": 1}):
         with pytest.raises(Problem): A.arrays([ship()], [ship()], dict(ON, tweaks=bad))
 
 
-def test_weaker_screens_stop_fewer_missiles():
+def test_screens_against_siege_missiles():
     def fit(S, W, G):
         S[0, E.MISSILES] = 60; S[1, E.SCREEN] = 8; tubes = W[:, E.W_SHIP] == 0; W[tubes, E.W_LAUNCH] = E.TUBE_SLOW
-    stopped = []
-    for tick, bonus, penalty in (([], 4, 0), (["screen", "siege"], 0, -3)):
+    for tick, penalty in (([], 0), (["siege"], -3)):
         tries = [r for s in tell([ship("Stock Clipper")], [ship("Stock Clipper")], dict(ON, tweaks=tick), change=fit)[0] if s["k"] == "screen" for r in s["rolls"]]
-        assert len(tries) > 100; stopped.append(np.mean([r["ok"] for r in tries])); assert abs(stopped[-1] - np.mean(E.DICE + bonus + penalty >= 10)) < .1
-    assert stopped[0] > .8 and stopped[1] < .4
+        assert len(tries) > 100 and abs(np.mean([r["ok"] for r in tries]) - np.mean(E.DICE + penalty >= 10)) < .1
 
 
 def test_everything_at_once():
@@ -241,6 +237,6 @@ def test_everything_at_once():
 def test_the_page_gets_the_trial_rules():
     q = A.data()["trial"]; assert q["fighter"]["price"] == 2500 and q["fighter"]["crew"]["alone"] and not q["fighter"]["problems"] and trial.FIGHTER not in [s["name"] for s in A.data()["ships"]]
     assert set(q["prices"]) == set(A.book.ships) and "spread" not in q["prices"]["Laser Pinnace"]["gear"] and "burst" in q["prices"]["Laser Pinnace"]["guns"]
-    assert [x["key"] for x in q["tweaks"]] == ["screen", "siege"]
+    assert [x["key"] for x in q["tweaks"]] == ["siege"]
     m = T.Match(*A.arrays([ship(dark=True, spread=True, radar=True, link=True)], [ship()], ON)[:3], None, 1); p = m.start_plan(); p[0, :, [E.P_SPREAD, E.P_STYLE, E.P_GIVE, E.P_SENSE]] = np.array([[99], [1], [1], [E.J_DARK | E.J_RADAR]])
     text = T.describe(m.S, p, 0, [0]); assert all(w in text for w in ("spread fire", "hide the next", "share sensors", "Deep Stealth", "defense radar"))
