@@ -122,9 +122,9 @@ def test_a_screen_takes_one_shot_at_each_missile_up_to_its_limit():
         by = {}
         for e in events(S, W, p, G, seed, "screen"):
             by[e["round"]] = by.get(e["round"], 0) + 1; tried += 1; stopped += e["margin"] >= 0
-            assert e["ship"] == 5 and e["margin"] == e["dice"] + 4 - 6 - 10
+            assert e["ship"] == 5 and e["margin"] == e["dice"] - 6 - 10
         assert max(by.values()) <= 16
-    chance = np.mean(E.DICE + 4 - 6 >= 10); assert abs(stopped / tried - chance) < .08
+    chance = np.mean(E.DICE - 6 >= 10); assert abs(stopped / tried - chance) < .08
 
 
 def test_an_ion_caster_takes_twice_what_the_field_absorbs():

@@ -19,7 +19,7 @@ The viewer opens in your web browser but runs only on your computer. Keep the sm
 3. **Set the starting distance and the number of fights**, then run. One fight opens straight away. Several thousand give you win rates, fight lengths and tactics, and you can still watch any one of them.
 4. **Watch.** Step through by step, phase or round (arrow keys work too), or let it play. The combat log shows every roll and modifier. Click a line to go to that moment, tick "Whole fight" to read it all, or save it as text.
 
-**Trial rules.** Tick "Trial rules" at the bottom of the set-up screen to try gear, weapons, a fighter, crews, surprise attacks, weaker missile screens and ship defects that are proposed but not official. Each ship then gets a box of trial gear, with prices, and a box of defects that make it cheaper. They work with any ships spreadsheet and change nothing in it. [What each one does and how it tested](docs/studies.md#trial-rules).
+**Trial rules.** Tick "Trial rules" at the bottom of the set-up screen to try gear, weapons, a fighter, crews, surprise attacks, tougher siege missiles and ship defects that are proposed but not official. Each ship then gets a box of trial gear, with prices, and a box of defects that make it cheaper. They work with any ships spreadsheet and change nothing in it. [What each one does and how it tested](docs/studies.md#trial-rules).
 
 **Start values:** 6 ticks apart, pilots at +2 Professional, an engineer at +2 Professional, gunners at +4 Professional.
 

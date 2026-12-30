@@ -15,7 +15,7 @@ except ImportError:  # still correct without numba, but hundreds of times slower
     def njit(*a, **k):
         return a[0] if a and callable(a[0]) else (lambda f: f)
 
-VERSION = "1.17"
+VERSION = "1.19"
 
 # ---- ship columns ---------------------------------------------------------
 SHIP = ("side", "group", "dp", "bp", "field", "dr", "pen", "move", "off", "def",
@@ -110,7 +110,7 @@ SETTINGS = ("start", "max_rounds", "structure", "boarding_skill", "missile_range
  G_FUEL, G_BURN_LIMIT, G_DESPERATE, G_DRY, G_ATTACK, G_FLANK, G_COLD, G_GREEN, G_STUN, G_RSPEED, G_RPEN) = range(len(SETTINGS))
 DEFAULT_SETTINGS = np.array([10, 100, 2, 4, 4, 1, 0, 4, 10, 5000, 500, 0, 12, 500, 50, 4, 8, -4, 2, 4, -3, 3, 50, 4000, 2, 1, 11, 5, 8,
                              1, 0, -6, 0, 1, 2, 4,
-                             0, 1, 1, 0, 1, 12, 0, 4, 0,
+                             0, 1, 1, 0, 1, 12, 0, 0, 0,
                              10, 3, 33, 1, 0, 0, 0, 0, 0, 1, 0], np.int64)
 # flank to stun are the trial rules' surprise, and side 1 is the surprised one: whether side 0 comes from both sides, for how many rounds
 # side 1's guns and power field are down, for how many it can neither boost nor dodge, and for how many it cannot maneuver at all.

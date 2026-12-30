@@ -71,7 +71,6 @@ SURPRISE = (   # side B is the one surprised. The settings each step changes, an
 )
 
 TWEAKS = (   # numbers of rules that already exist, each with a tick box of its own
-    ("screen", "Weaker missile screens", {E.G_SCREEN: 0}, "A missile screen rolls at 10 instead of 14, less the missile's penalty to be shot down."),
     ("siege", "Siege missiles are harder to stop", {E.G_MPEN: -3}, "Siege missiles and parasites are at -3 to be shot down, by guns and by screens."),
 )
 
