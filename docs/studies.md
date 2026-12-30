@@ -91,6 +91,33 @@ Two tick boxes change numbers of rules that already exist, for every ship in the
 
 Tested with Clippers of about $86,000 to $88,000, 8,000 fights and one search for tactics each, so rough. A Clipper armed only with rockets won 3 to 5% against two ships with screens under the published rules, and 31 to 39% with weaker screens. One armed only with siege missiles went from 0% to 18 and 29% with both changes. Letting a screen try only once at each missile was tested too and did little (6 to 11% for the rocket ship against three ships, from 3 to 7%), since the first try already stops nine siege missiles in ten.
 
+### Defects
+
+These are for the Proxima culture, whose ships are cheap and old. Any ship can have them, one of each kind, and each takes something off its price. Every defect shows up in the combat log when it matters.
+
+| Defect | Price cut, Pinnace | What it does | Change in win rate |
+|---|---|---|---|
+| Boost or shoot | $2,000 | In a round when the engineer boosts the engines or starts a Hard Burn, no gun can fire | -21 points |
+| Seizing guns, bad | $1,750 | A gun shuts down until the end of the next round on an unmodified roll under 8 | -19 |
+| Leaky engines | $1,300 | Enemies a tick or more away ignore 2 points of range penalty, or 4 with a working Sensor Suite | -14 |
+| Weak power plant | $1,250 | In a round when the engineer boosts the engines or starts a Hard Burn, every gun is at -2 to hit | -13 |
+| Weak frame, bad | $850 | -2 to structure rolls | -9 |
+| Seizing guns | $800 | A gun shuts down until the end of the next round on an unmodified roll under 6 | -8 |
+| Slightly leaky engines | $650 | Enemies ignore 1 point of range penalty, or 2 with a working Sensor Suite | -7 |
+| Shrunken hull | $650 | The ship loses 40% of its DP and gets back half of that as Buffer Points | -7 |
+| Old computers | $450 | -4 to Sensor Ops rolls, including rolls against viruses. Enemy ECM, stealth and jammers count double | -5, and far more against electronic warfare ships |
+| Weak frame | $400 | -1 to structure rolls | -4 |
+| Loose wiring, bad | $300 | +2 to any disruption inflicted | -3 |
+| Glowing guns | $250 | The target's dodge is at +3 | -3 |
+| Worn-out parts | $250 | Damage Control repairs 1 disruption for every 2 success points | -3 |
+| Fire hazard | $250 | When a hit causes 8 or more disruption, 1 or 2 on 1d6 starts a fire worth 10% of the ship's DP | -2 |
+| Loose wiring | $200 | +1 to any disruption inflicted | -2 |
+| Unstable reactor | $100 | When the ship is knocked out it explodes, doing Impact damage equal to its DP to everything in the same tick, friend or foe. A ship that runs out of fuel or is captured does not | -1 |
+
+Other classes pay in the usual steps, except where the effect was measured: leaky engines are worth $600 on light craft, $4,250 on a Sloop and $6,400 on a Clipper; a weak power plant $550, $2,500 and $5,950; a bad weak frame $500, $1,750 and $2,800; and seizing guns $250, $1,800 and $3,300. Prices for a Galleon and larger were never tested.
+
+Each defect was fitted to laser, autocannon and canister Pinnaces and fought against eight other Pinnaces, with the Everyday crew, starting 6 ticks apart, 6,000 fights each. Averages are good to 1 to 3 points. Price cuts are close to additive on Pinnaces and Sloops. An even swap of DP for Buffer Points is not on the list, because it makes most ships stronger.
+
 The five trial crews run from Everyday to Elite. Each beat the one below it in 70% to 93% of fights, on ships from Drekar to Galleon.
 
 ## Electronic warfare

@@ -82,7 +82,7 @@ class App:
 
     def trial(self):
         """The trial rules this ship list can use. The page shows them only when its switch is on."""
-        t = trial.book(self.book); return trial.offer(t, lambda n, s: dict(self.card(n, s, t), problems=[]))
+        t = trial.book(self.book); return dict(trial.offer(t, lambda n, s: dict(self.card(n, s, t), problems=[])), defects=trial.faults())
 
     def pace(self):
         """What the spreadsheet's Rules tab changes about when a ship or a fleet is out, in words."""
