@@ -7,7 +7,7 @@ import argparse, collections, io, json, os, queue, random, shutil, sys, threadin
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 import numpy as np
-import design as D, engine as E, shared, sheets, story, tactics as T
+import design as D, engine as E, shared, sheets, story, tactics as T, trial
 from design import Problem
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,9 +43,9 @@ class App:
         except (Exception, SystemExit): print('"My ships.xlsx" could not be read, so the ships that came with the app are in use.')
 
     # ---- the ship list ---------------------------------------------------------
-    def card(self, name, s):
+    def card(self, name, s, book=None):
         """What the page shows for one ship."""
-        b = self.book
+        b = book or self.book
         guns = []
         for k in sheets.SLOTS:
             x = "" if k == 1 else f"#{k}"; w = s.get(f"Weapon {k}")
@@ -55,7 +55,7 @@ class App:
                              km=num(q["Km per -1 to hit"]), bonus=num(q["To-hit bonus"]), recharge=num(q.get("Rounds to recharge")), shots=num(q.get("Shots per battle")), launcher=q["Kind"] == "Launcher", effect=q.get("Effect") or "", intensity=num(q.get("Intensity")), reach=num(q.get("Max range (km)"))))
         gear = [f"{n} {num(s[c])}" for c, n in (("Hardening level", "Hull hardening"), ("Engine level", "Engine upgrade")) if num(s.get(c))]
         if num(s.get("Missile Screen")): gear.append(f"Missile Screen, {num(s['Missile Screen'])} a round")
-        gear += [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System") if s.get(g) == "Yes"]
+        gear += [g for g in ("MIL Hardening", "Shield Recharge", "Sensor Suite", "Flywheel", "Capacitor", "Stealth Hull", "Search Drone", "Computer Firewall", "Anti-Grapple", "EMP Shielding", "Aggressive Grappler", "Boarding Penetrator", "Security System", "Deep Stealth", "Polymer shell", "Defense radar", "Data link") if s.get(g) == "Yes"]
         if num(s.get("ECM level")): gear.append(f"ECM {num(s['ECM level'])}")
         if num(s.get("Jammer level")): gear.append(f"Jammer {num(s['Jammer level'])}")
         if num(s.get("Decoys carried")): gear.append(f"Decoys x{num(s['Decoys carried'])}")
@@ -78,7 +78,11 @@ class App:
             crews.append(dict(name=name, pilot=one("Pilot"), gunner=one("Gunner"), engineer=one("Engineer"), sensors=dict(one("Sensor Ops"), rea=num(c.get("Sensor Ops REA"), 10)), gunners=each,
                               captain=extra("Captain"), assistant=extra("Assistant"), alone=c.get("One-person") == "Yes"))
         opponents = [dict(name=o["Opponent"], ship=o["Ship"], count=num(o.get("How many"), 1), about=o.get("What it tests") or "") for o in b.opponents if o["Ship"] in b.ships]
-        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), converge=bool({"G_LINE", "G_TRACK"} & {sheets.RULES[k][0] for k, v in b.rules.items() if num(v)}), pace=self.pace(), **self.source(), parts=self.parts(), version=E.VERSION, ready=self.ready)
+        return dict(ships=ships, crews=crews, opponents=opponents, start=num(b.setup.get("Starting distance (ticks)"), 10), converge=bool({"G_LINE", "G_TRACK"} & {sheets.RULES[k][0] for k, v in b.rules.items() if num(v)}), pace=self.pace(), **self.source(), parts=self.parts(), trial=self.trial(), version=E.VERSION, ready=self.ready)
+
+    def trial(self):
+        """The trial rules this ship list can use. The page shows them only when its switch is on."""
+        t = trial.book(self.book); return trial.offer(t, lambda n, s: dict(self.card(n, s, t), problems=[]))
 
     def pace(self):
         """What the spreadsheet's Rules tab changes about when a ship or a fleet is out, in words."""
@@ -234,13 +238,14 @@ class App:
     # ---- setting up a battle ------------------------------------------------------
     def arrays(self, a, b, ask):
         """Engine arrays for two lists of ships as the page sends them."""
-        S, W, names, guns, forced = [], [], [], [], {}
+        S, W, names, guns, forced = [], [], [], [], {}; trying = bool(ask.get("trial")); book = trial.book(self.book) if trying else self.book
         for g, q in enumerate(a + b):
             side = int(g >= len(a)); name = q.get("ship")
             made = D.row(self.book, D.clean(self.book, q["design"])) if q.get("design") else None      # a design need not be saved to fight
             base = name
-            if made: name = made["Ship"] or "New design"; base = next(iter(self.book.ships))
-            elif name not in self.book.ships: raise Problem(f'There is no ship called "{name}" in the list.')
+            if made: name = made["Ship"] or "New design"; base = next(iter(book.ships))
+            elif name not in book.ships: raise Problem(f'There is no ship called "{name}" in the list.')
+            elif trying and q.get("trial"): made = trial.fit(book, book.ships[name], q["trial"])
             crew = q.get("crew") or {}; change = {}
             def skill(who, key, extra=()):
                 c = crew.get(key) or {}
@@ -267,10 +272,10 @@ class App:
             count = whole(q.get("count", 1), 1, MAX_SHIPS, "The number of ships")
             again = sum((z.get("design") or {}).get("name") == name if z.get("design") else z.get("ship") == name for z in a + b) > 1
             for k in range(count):
-                row, gs = self.book.ship(base, next(iter(self.book.crews)), side, g, goal, len(S), made, change)
+                row, gs = book.ship(base, next(iter(book.crews)), side, g, goal, len(S), made, change)
                 S.append(row); W += gs
                 names.append(name + (f" {k + 1}" if count > 1 else "") + (f" ({'AB'[side]})" if again else ""))
-            called = self.book.gun_names(base, made) * count; at = [int(x[E.W_BAT]) for x in W[len(W) - len(called):]]
+            called = book.gun_names(base, made) * count; at = [int(x[E.W_BAT]) for x in W[len(W) - len(called):]]
             guns += [f"{n}, battery {k}" if len(set(at)) > 1 else n for n, k in zip(called, at)]
         if len(S) > MAX_SHIPS: raise Problem(f"A battle can have up to {MAX_SHIPS} ships.")
         for k in range(len(names)):                 # the same ship twice on one side still needs two names
@@ -282,6 +287,7 @@ class App:
         G[E.G_CHARGED] = int(bool(ask.get("charged")))
         if ask.get("converge") is not None:       # the page decides, whatever the spreadsheet's Rules tab says
             for setting in (E.G_LINE, E.G_TRACK): G[setting] = (G[setting] or 3) if ask["converge"] else 0
+        if trying: trial.surprise(G, ask.get("surprise") or "ready")
         return np.array(S, np.int64), np.array(W, np.int64).reshape(-1, len(E.MOUNT)), G, names, guns, forced
 
     def ask(self, q):
@@ -349,10 +355,10 @@ class App:
         ships = []
         for i in range(len(S)):
             o = out[i]; per = lambda x, y: float(x / y) if y else None
-            ships.append(dict(name=names[i], side=int(S[i, E.SIDE]), dp=int(S[i, E.DP]), bp=int(S[i, E.BP]), field=int(S[i, E.FIELD]), start=0 if S[i, E.SIDE] == 0 else int(G[E.G_START]),
+            ships.append(dict(name=names[i], side=int(S[i, E.SIDE]), dp=int(S[i, E.DP]), bp=int(S[i, E.BP]), field=int(S[i, E.FIELD]), start=int(G[E.G_START]) if S[i, E.SIDE] else 2 * int(G[E.G_START]) if G[E.G_FLANK] and i % 2 else 0,
                               survived=float(o[E.O_SURV] / n), escaped=float(o[E.O_ESC] / n), shots=float(o[E.O_SHOT] / n), hit=per(o[E.O_HIT], o[E.O_SHOT]), dealt=float(o[E.O_DEALT] / n),
                               taken=float(o[E.O_TAKEN] / n), range=per(o[E.O_RSUM], o[E.O_RN]), disrupted=per(o[E.O_DR], o[E.O_DN]), launched=float(o[E.O_LAUNCH] / n),
-                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), burns=float(o[E.O_BURN] / n), pushed=float(o[E.O_PUSH] / n), dry=float(o[E.O_DRY] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
+                              missile_hit=per(o[E.O_MHIT], o[E.O_LAUNCH]), ran=float(o[E.O_RAN] / n), near=float(o[E.O_NEAR] / n), fuel=float(o[E.O_FUEL] / n), burns=float(o[E.O_BURN] / n), pushed=float(o[E.O_PUSH] / n), dry=float(o[E.O_DRY] / n), nitro=float(o[E.O_NITRO] / n), flares=float(o[E.O_FLARE] / n), dark=float(o[E.O_DARK] / n), hides=bool(S[i, E.DARK]), wrecked=float(o[E.O_WRECK] / n), destroyed=float(o[E.O_BLOWN] / n), rams=float(o[E.O_RAM] / n), docked=float(o[E.O_DOCK] / n)))
         orders = [dict(ship=names[next(i for i in range(len(S)) if S[i, E.GROUP] == g)], side=k, text=T.advice(S, r["plans"][k], g, m.sits[k]).replace(", nothing, never stop to repair", ", no engineer").replace(", nothing", ", engineer only repairs")) for k in (0, 1) for g in m.side_groups[k]]
         return dict(a=a, b=b, none=none, ran=ran, away=away, boarded=boarded, parted=parted, both=both, gave_up=gave_up, n=n, rounds=float((length * np.arange(len(length))).sum() / n), median=half(.5), low=half(.1), high=half(.9),
                     length=[int(x) for x in length], near=float(max(s["near"] for s in ships)), ships=ships, orders=orders, unsettled=round(100 * float(max(r["gain"])), 1),

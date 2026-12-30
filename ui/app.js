@@ -28,10 +28,24 @@ function screen(name) {
 
 /* ---------- set up ---------- */
 const gunText = g => `${g.qty}x ${g.name}`;
-const shipOf = n => data.ships.find(s => s.name === n);
+const trying = () => $("#trial").checked && !!data.trial, fighter = () => trying() && data.trial.fighter;
+const shipOf = n => data.ships.find(s => s.name === n) || (data.trial && data.trial.fighter && data.trial.fighter.name === n ? data.trial.fighter : undefined);
+/* what a ship costs with its trial gear, which counts only while the switch is on */
+function priceOf(x) {
+  const s = shipOf(x.ship), p = trying() && data.trial.prices[x.ship]; if (!p) return s.price;
+  return s.price + Object.entries(x.trial.gear).reduce((t, [k, on]) => t + (on ? p.gear[k] || 0 : 0), 0) + (x.trial.guns ? p.guns[x.trial.guns] || 0 : 0);
+}
+function trialForm(x, redraw) {
+  const p = trying() && data.trial.prices[x.ship]; if (!p) return [];
+  const cost = n => n ? `${n < 0 ? "−" : "+"}$${fmt(Math.abs(n))}` : "free", gun = data.trial.guns.find(g => g.key === x.trial.guns), on = data.trial.gear.filter(g => x.trial.gear[g.key]);
+  return [h("fieldset.trial", null, h("legend", null, "Trial rules"),
+    data.trial.gear.filter(g => g.key in p.gear).map(g => h("label", { title: g.about }, h("input", { type: "checkbox", checked: !!x.trial.gear[g.key], onchange: e => { x.trial.gear[g.key] = e.target.checked; redraw(); } }), ` ${g.name} (${cost(p.gear[g.key])})`)),
+    Object.keys(p.guns).length ? h("label", null, "Guns ", choose(x.trial.guns, [["", "As they are"], ...data.trial.guns.filter(g => g.key in p.guns).map(g => [g.key, `${g.name} (${cost(p.guns[g.key])})`])], v => { x.trial.guns = v; redraw(); }, "Trial guns")) : null,
+    [...on, ...(gun ? [gun] : [])].map(g => h("p.muted", null, h("b", null, g.name + ": "), g.about)))];
+}
 function newEntry(name, count = 1) {
-  const c = copy(data.crews[0]); c.pilot.bonus = c.engineer.bonus = 2; c.pilot.level = c.engineer.level = 2;
-  return { ship: name, count, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null, captain: c.captain, assistant: c.assistant, alone: c.alone }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
+  const own = shipOf(name).crew, c = copy(own || data.crews[0]); if (!own) { c.pilot.bonus = c.engineer.bonus = 2; c.pilot.level = c.engineer.level = 2; }
+  return { ship: name, count, trial: { gear: {}, guns: "" }, goal: "cripple", crew: { pilot: c.pilot, gunner: c.gunner, engineer: c.engineer, sensors: c.sensors, gunners: null, captain: c.captain, assistant: c.assistant, alone: c.alone }, orders: { range: "auto", posture: "auto", engineer: "auto", gunnery: "auto" }, open: false };
 }
 function statBlock(s) {
   const one = (l, v) => h("div", null, h("small", null, l), h("b", null, v));
@@ -46,7 +60,7 @@ function statBlock(s) {
 }
 function drawShips() {
   const q = $("#find").value.toLowerCase();
-  const list = data.ships.filter(s => [s.name, s.hull, ...s.guns.map(g => g.name), ...s.gear].join(" ").toLowerCase().includes(q));
+  const list = [...data.ships, ...(fighter() ? [fighter()] : [])].filter(s => [s.name, s.hull, ...s.guns.map(g => g.name), ...s.gear].join(" ").toLowerCase().includes(q));
   const add = (side, s) => e => { e.preventDefault(); const have = sides[side].find(x => x.ship === s.name); if (have && mode === "battle") have.count = Math.min(12, have.count + 1); else sides[side].push(newEntry(s.name)); drawSides(); };
   $("#ships").replaceChildren(...list.map(s => h("details.ship", null, h("summary", null, h("b", null, s.name), h("small", null, `${s.hull}, $${fmt(s.price)}, ${s.guns.map(gunText).join(" + ") || "unarmed"}`),
     h("span.add", null, h("button.a", { type: "button", onclick: add("a", s), title: `Add ${s.name} to side A` }, "+ A"), h("button.b", { type: "button", onclick: add("b", s), title: `Add ${s.name} to side B` }, "+ B"))), ...statBlock(s).filter(Boolean))));
@@ -63,12 +77,12 @@ function crewForm(x, redraw) {
   const row = (label, o, none) => [h("span", null, label),
     choose(o.level, [...(none ? [[0, "None aboard"]] : []), ...LEVELS.map(([v, t]) => [v, `${t} (level ${v})`])], v => { o.level = +v; redraw(); }, label + " level"),
     o.level ? number(o, "bonus", -5, 20, label + " skill", redraw) : h("span"), o.level && !none ? number(o, "rea", 0, 40, label + " REA", redraw) : h("span")];
-  const preset = data.crews.map((k, i) => [i, k.name]);
+  const crews = [...data.crews, ...(trying() ? data.trial.crews : [])], preset = crews.map((k, i) => [i, k.name]);
   return [h("div.crew", null, h("span.h", null, "Crew"), h("span.h", null, "Level"), h("span.h", null, "Skill"), h("span.h", null, "REA"),
       row("Pilot", c.pilot), c.gunners ? c.gunners.map((g, i) => row(`Gunner ${i + 1}`, g)) : row("Gunners", c.gunner), row("Engineer", c.engineer, true), c.engineer.level ? row("Assistant engineer", c.assistant, true) : null, row("Sensors", c.sensors), row("Captain (Tactics)", c.captain, true)),
     h("p.muted", null, h("label", null, h("input", { type: "checkbox", checked: c.alone, onchange: e => { c.alone = e.target.checked; if (c.alone) c.engineer.level = c.assistant.level = c.captain.level = 0; redraw(); } }), " One person flies and fires, sharing the pilot's REA between shots and dodges")),
     h("p.muted", null, h("label", null, h("input", { type: "checkbox", checked: !!c.gunners, onchange: e => { c.gunners = e.target.checked ? guns.map(() => copy(c.gunner)) : null; redraw(); } }), ` Set each gunner separately (${guns.join(", ") || "no guns"})`)),
-    h("p.muted", null, "Copy a crew from the spreadsheet: ", choose("", [["", "Choose"], ...preset], v => { if (v === "") return; const k = copy(data.crews[v]); x.crew = { pilot: k.pilot, gunner: k.gunner, engineer: k.engineer, sensors: k.sensors, captain: k.captain, assistant: k.assistant, alone: k.alone, gunners: k.gunners.length ? guns.map((_, i) => copy(k.gunners[i] || k.gunner)) : null }; redraw(); }, "Copy a crew")),
+    h("p.muted", null, "Copy a crew from the spreadsheet: ", choose("", [["", "Choose"], ...preset], v => { if (v === "") return; const k = copy(crews[v]); x.crew = { pilot: k.pilot, gunner: k.gunner, engineer: k.engineer, sensors: k.sensors, captain: k.captain, assistant: k.assistant, alone: k.alone, gunners: k.gunners.length ? guns.map((_, i) => copy(k.gunners[i] || k.gunner)) : null }; redraw(); }, "Copy a crew")),
     h("div.orders", null,
       h("label", null, "Range to hold", choose(x.orders.range, [["auto", "Captain decides"], ...[0, 1, 2, 3, 4, 5, 6, 8, 10, 13].map(n => [n, n === 1 ? "1 tick" : n + " ticks"]), [30, "As far as possible"]], v => x.orders.range = v, "Range to hold")),
       h("label", null, "Spare pilot points", choose(x.orders.posture, [["auto", "Captain decides"], [0, "Offense first"], [1, "Defense first"], [2, "Split evenly"]], v => x.orders.posture = v, "Spare pilot points")),
@@ -77,14 +91,14 @@ function crewForm(x, redraw) {
 }
 function drawSides() {
   for (const k of ["a", "b"]) {
-    const spread = mode === "spread" && k === "b", list = sides[k], total = list.reduce((t, x) => t + x.count * shipOf(x.ship).price, 0);
+    const spread = mode === "spread" && k === "b", list = sides[k], total = list.reduce((t, x) => t + x.count * priceOf(x), 0);
     const box = $(k === "a" ? "#sideA" : "#sideB");
     box.replaceChildren(h("h2", null, spread ? "Opponents, one fight each" : `Side ${k.toUpperCase()}`, h("small", null, spread ? h("button.plain", { onclick: () => { for (const o of data.opponents) sides.b.push(newEntry(o.ship, o.count)); drawSides(); }, disabled: !data.opponents.length }, "Add the standard opponents") : list.length ? `$${fmt(total)} in all` : "")),
       ...(list.length ? list.map((x, i) => {
         const card = h("div.card"), draw = () => {
           const was = card.querySelector("details.more"); if (was) x.open = was.open;
           card.replaceChildren(h("div.top", null, number(x, "count", 1, 12, `How many ${x.ship}`, drawSides), h("h3", null, x.ship), h("button.plain", { onclick: () => { list.splice(i, 1); drawSides(); } }, "Remove")),
-            ...statBlock(shipOf(x.ship)).filter(Boolean), h("label.muted", null, "Wins by ", choose(x.goal, [["cripple", "crippling every enemy"], ["run", "crippling, but may run if losing"], ["escape", "escaping"], ["board", "boarding or crippling"]], v => x.goal = v, "How this ship wins")),
+            ...statBlock({ ...shipOf(x.ship), price: priceOf(x) }).filter(Boolean), ...trialForm(x, drawSides), h("label.muted", null, "Wins by ", choose(x.goal, [["cripple", "crippling every enemy"], ["run", "crippling, but may run if losing"], ["escape", "escaping"], ["board", "boarding or crippling"]], v => x.goal = v, "How this ship wins")),
             h("details.more", { open: x.open, ontoggle: e => x.open = e.target.open }, h("summary", null, "Crew and orders: " + crewText(x)), ...crewForm(x, draw)));
         }; draw(); return card;
       }) : [h("div.empty", null, `Add a ship from the list with ${k === "a" ? "“+ A”" : "“+ B”"}.`)]));
@@ -105,7 +119,7 @@ async function fightOut(ask) {                     /* runs a job to its end, sho
 const start = guard(async e => {
   e.preventDefault();
   const clean = l => l.map(({ open, ...x }) => x);
-  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked });
+  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked, trial: trying(), surprise: trying() ? $("#surprise").value : "ready" });
   run = job; shown = 0; drawResults(); $("[data-screen=results]").disabled = false; screen("results");
   if (job.fights === 1 && job.total === 1) await watch({ fight: 0 });
 });
@@ -142,10 +156,10 @@ function drawResults() {
     h("div.kpi", null, [[r.rounds.toFixed(1), "average rounds"], [r.median, "half are over by round"], [`${r.low} to ${r.high}`, "rounds in the middle 80%"], [pct(r.near), "reached boarding range"], [pct(r.away / r.n), "won by escaping"], ...(r.boarded ? [[pct(r.boarded / r.n), "won by boarding"]] : []), ...(r.parted ? [[pct(r.parted / r.n), "parted by agreement"]] : []), ...(r.gave_up ? [[pct(r.gave_up / r.n), "won by the enemy giving up"]] : []), [pct(r.ran / r.n), "broke off and got away"]].map(([v, t]) => h("div", null, h("b", null, v), h("span", null, t))))));
   kids.push(h("div.panel", null, h("h2", null, "Watch one of these fights"), h("div.pick", null, w("a", "One side A won", r.a), w("b", "One side B won", r.b), w("draw", "One with no winner", r.none + r.ran), h("span", null, "or fight number"), pick, h("button", { onclick: guard(() => watch({ fight: pick.value - 1 })) }, "Watch"))));
   if (!one) kids.push(h("div.panel.hist", null, h("h2", null, "How many rounds the fights lasted"), histogram(r)));
-  const blew = r.ships.some(x => x.destroyed);
-  const head = ["Ship", "Survived", "Shots", "Hit", "Damage dealt", "DP lost", "Average range", "First disrupted", "Missiles fired", "Missiles that hit", "Nitro used", "Hard Burns", "Fuel used", "Ended with no fuel", "Ran", "Escaped", ...(blew ? ["Blew up"] : [])];
+  const blew = r.ships.some(x => x.destroyed), hid = r.ships.some(x => x.hides);
+  const head = ["Ship", "Survived", "Shots", "Hit", "Damage dealt", "DP lost", "Average range", "First disrupted", "Missiles fired", "Missiles that hit", "Nitro used", "Hard Burns", "Fuel used", "Ended with no fuel", "Ran", "Escaped", ...(blew ? ["Blew up"] : []), ...(hid ? ["Rounds hidden"] : [])];
   kids.push(h("div.panel", null, h("h2", null, "Ships, per fight"), h("div.wide", null, h("table", null, h("tr", null, head.map((t, i) => h(i ? "th.n" : "th", null, t))), r.ships.map(x => h("tr", null, h("td", null, h("i." + (x.side ? "fb" : "fa"), { style: "display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px" }), x.name),
-    [pct(x.survived), x.shots.toFixed(1), pct(x.hit), fmt(x.dealt), `${fmt(x.taken)} of ${fmt(x.dp)}`, x.range == null ? "–" : x.range.toFixed(1), x.disrupted == null ? "never" : "round " + x.disrupted.toFixed(1), x.launched.toFixed(1), pct(x.missile_hit), x.nitro.toFixed(1), x.burns.toFixed(1), x.fuel.toFixed(1), pct(x.dry), pct(x.ran), pct(x.escaped), ...(blew ? [pct(x.destroyed)] : [])].map(t => h("td.n", null, t))))))));
+    [pct(x.survived), x.shots.toFixed(1), pct(x.hit), fmt(x.dealt), `${fmt(x.taken)} of ${fmt(x.dp)}`, x.range == null ? "–" : x.range.toFixed(1), x.disrupted == null ? "never" : "round " + x.disrupted.toFixed(1), x.launched.toFixed(1), pct(x.missile_hit), x.nitro.toFixed(1), x.burns.toFixed(1), x.fuel.toFixed(1), pct(x.dry), pct(x.ran), pct(x.escaped), ...(blew ? [pct(x.destroyed)] : []), ...(hid ? [x.hides ? x.dark.toFixed(1) : "–"] : [])].map(t => h("td.n", null, t))))))));
   kids.push(h("div.panel", null, h("h2", null, "Tactics the captains settled on"), r.orders.map(o => h("p", null, h("b", null, o.ship + ": "), o.text)), h("p.muted", null, `A better plan might still add up to ${r.unsettled} points.`)));
   box.replaceChildren(...kids);
 }
@@ -227,15 +241,23 @@ function drawLine(s) {
 }
 
 /* ---------- wiring ---------- */
+/* the trial rules' switch: what it shows, and who has to leave when it goes off */
+function trials() {
+  const on = trying(), s = $("#surprise"), was = s.value; $("#trial").closest("label").hidden = !data.trial;
+  s.replaceChildren(...(on ? data.trial.surprise.map(x => h("option", { value: x.key }, x.key === "ready" ? "Ready" : x.name)) : [])); if (on) s.value = data.trial.surprise.some(x => x.key === was) ? was : "ready";
+  const about = on ? data.trial.surprise.find(x => x.key === s.value).about : ""; $("#surprised").hidden = !on; $("#surprisetext").textContent = about; $("#surprisetext").hidden = !about; $("#start").disabled = !!about;
+  if (!on && data.trial && data.trial.fighter) for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => x.ship !== data.trial.fighter.name);
+}
 function take(d) { if (data?.converge !== d.converge) $("#converge").checked = d.converge;
   if (data?.start !== d.start) $("#start").value = d.start;
   $("#pace").textContent = d.pace; $("#pace").hidden = !d.pace;
   data = d; $("#reset").hidden = !d.own; $("#refresh").hidden = !(d.shared && d.shared.direct);
   $("#book").textContent = d.book + (d.shared && d.shared.when ? `, ${new Date(1000 * d.shared.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "");
-  for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);
+  for (const k of ["a", "b"]) sides[k] = sides[k].filter(x => shipOf(x.ship)); trials(); drawShips(); drawSides(); Designer.refresh(); if (d.note) notice(d.note, true);
 }
 for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => screen(b.dataset.screen));
 for (const r of document.querySelectorAll("[name=mode]")) r.addEventListener("change", () => { mode = r.value; drawSides(); });
+$("#trial").addEventListener("change", () => { trials(); drawShips(); drawSides(); }); $("#surprise").addEventListener("change", trials);
 $("#find").addEventListener("input", drawShips); $("#fights").addEventListener("input", label); $("#run").addEventListener("submit", start);
 $("#load").addEventListener("click", () => $("#file").click());
 $("#file").addEventListener("change", guard(async e => { const f = e.target.files[0]; e.target.value = ""; if (f) take(await api("/api/sheet", f, true)); }));
