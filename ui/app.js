@@ -119,7 +119,7 @@ async function fightOut(ask) {                     /* runs a job to its end, sho
 const start = guard(async e => {
   e.preventDefault();
   const clean = l => l.map(({ open, ...x }) => x);
-  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked, trial: trying(), surprise: trying() ? $("#surprise").value : "ready" });
+  const job = await fightOut({ mode, a: clean(sides.a), b: clean(sides.b), start: +$("#start").value, fights: +$("#fights").value, adaptive: !!$("#adaptive").value, max_rounds: +$("#limit").value, seed: $("#seed").value, charged: $("#charged").checked, converge: $("#converge").checked, trial: trying(), surprise: trying() ? $("#surprise").value : "ready", tweaks: trying() ? tweaked() : [] });
   run = job; shown = 0; drawResults(); $("[data-screen=results]").disabled = false; screen("results");
   if (job.fights === 1 && job.total === 1) await watch({ fight: 0 });
 });
@@ -242,7 +242,10 @@ function drawLine(s) {
 
 /* ---------- wiring ---------- */
 /* the trial rules' switch: what it shows, and who has to leave when it goes off */
+const tweaked = () => [...document.querySelectorAll("#tweaks input:checked")].map(x => x.value);
 function trials() {
+  const ticked = tweaked(); $("#tweaks").hidden = !trying();
+  $("#tweaks").replaceChildren(...(data.trial ? data.trial.tweaks : []).map(x => h("label.check", { title: x.about }, h("input", { type: "checkbox", value: x.key, checked: ticked.includes(x.key) }), ` ${x.name}`)));
   const on = trying(), s = $("#surprise"), was = s.value; $("#trial").closest("label").hidden = !data.trial;
   s.replaceChildren(...(on ? data.trial.surprise.map(x => h("option", { value: x.key }, x.key === "ready" ? "Ready" : x.name)) : [])); if (on) s.value = data.trial.surprise.some(x => x.key === was) ? was : "ready";
   const about = on ? data.trial.surprise.find(x => x.key === s.value).about : ""; $("#surprised").hidden = !on; $("#surprisetext").textContent = about; $("#surprisetext").hidden = !about; $("#start").disabled = !!about;

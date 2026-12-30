@@ -84,6 +84,13 @@ Prices are for a Pinnace. Other classes pay in the same steps as for a stealth h
 
 Surprise always falls on side B. The attacker's share of wins between equal ships with autocannons went from 49% when both are ready to 60% (Surprised), 68% (Major), 85% (Critical) and 99% (Catastrophic). Coming from both sides gave no advantage of its own.
 
+Two tick boxes change numbers of rules that already exist, for every ship in the fight. Both are off until ticked, even with "Trial rules" on.
+
+- **Weaker missile screens:** a screen rolls at 10 instead of 14, less the missile's penalty. It stops a siege missile 56% of the time instead of 90%, and a rocket 5% instead of 34%.
+- **Siege missiles are harder to stop:** siege missiles and parasites are at -3 to be shot down, by guns and by screens.
+
+Tested with Clippers of about $86,000 to $88,000, 8,000 fights and one search for tactics each, so rough. A Clipper armed only with rockets won 3 to 5% against two ships with screens under the published rules, and 31 to 39% with weaker screens. One armed only with siege missiles went from 0% to 18 and 29% with both changes. Letting a screen try only once at each missile was tested too and did little (6 to 11% for the rocket ship against three ships, from 3 to 7%), since the first try already stops nine siege missiles in ten.
+
 The five trial crews run from Everyday to Elite. Each beat the one below it in 70% to 93% of fights, on ships from Drekar to Galleon.
 
 ## Electronic warfare

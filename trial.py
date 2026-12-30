@@ -1,4 +1,4 @@
-"""Trial rules: proposed gear, weapons, crews and surprise, to try in the viewer before they are official.
+"""Trial rules: proposed gear, weapons, crews, surprise and changed numbers, to try in the viewer before they are official.
 
 Nothing here is in the spreadsheet or in the rules documents. The viewer uses it only while "Trial rules" is on, and works on a
 copy of the ship list, so it goes with any ships spreadsheet and changes none. Prices are for a Pinnace; other classes pay in
@@ -37,6 +37,11 @@ SURPRISE = (   # side B is the one surprised. The settings each step changes, an
     ("major", "Major surprise", {E.G_START: 3, E.G_COLD: 1, E.G_FLANK: 1}, "The fight starts at 3 ticks, with every second ship of side A on the far side. Side B's guns and power fields are down in round 1."),
     ("critical", "Critical surprise", {E.G_START: 2, E.G_COLD: 2, E.G_GREEN: 1, E.G_FLANK: 1}, "The fight starts at 2 ticks, from both sides. Side B's guns and power fields are down for 2 rounds, and in round 1 it can neither boost nor dodge."),
     ("catastrophic", "Catastrophic surprise", {E.G_START: 1, E.G_COLD: 2, E.G_GREEN: 1, E.G_STUN: 1, E.G_FLANK: 1}, "The fight starts at 1 tick, from both sides. Side B's guns and power fields are down for 2 rounds, and in round 1 it cannot maneuver, boost or dodge."),
+)
+
+TWEAKS = (   # numbers of rules that already exist, each with a tick box of its own
+    ("screen", "Weaker missile screens", {E.G_SCREEN: 0}, "A missile screen rolls at 10 instead of 14, less the missile's penalty to be shot down."),
+    ("siege", "Siege missiles are harder to stop", {E.G_MPEN: -3}, "Siege missiles and parasites are at -3 to be shot down, by guns and by screens."),
 )
 
 
@@ -142,11 +147,20 @@ def surprise(G, key):
     return G
 
 
+def tweak(G, keys):
+    """Changes the settings for the rules the page has ticked."""
+    known = {k: s for k, _, s, _ in TWEAKS}
+    if not isinstance(keys, list) or any(not isinstance(k, str) or k not in known for k in keys): raise Problem("That is not one of the trial rules.")
+    for key in keys:
+        for k, v in known[key].items(): G[k] = v
+    return G
+
+
 def offer(t, card):
     """What the page needs to know. `card` makes the page's description of a ship."""
     prices = {n: dict(gear={k: gear_price(t, s, k) for k, _, _ in GEAR}, guns={k: p for k in WEAPONS if (p := gun_price(t, s, k)) is not None}) for n, s in t.ships.items() if s.get("Fighter") != "Yes"}
     for n, s in t.ships.items():              # spread fire is for autocannons only
         if n in prices and not any(w.startswith(BASE) for _, w, _ in slots(s)): del prices[n]["gear"]["spread"]
     return dict(gear=[dict(key=k, name=n, about=a) for k, n, a in GEAR], guns=[dict(key=k, name=v[0], about=v[5]) for k, v in WEAPONS.items()],
-                surprise=[dict(key=k, name=n, about=a) for k, n, _, a in SURPRISE], crews=CREWS, prices=prices,
+                surprise=[dict(key=k, name=n, about=a) for k, n, _, a in SURPRISE], tweaks=[dict(key=k, name=n, about=a) for k, n, _, a in TWEAKS], crews=CREWS, prices=prices,
                 fighter=dict(card(FIGHTER, t.ships[FIGHTER]), crew=PILOT) if FIGHTER in t.ships else None)
