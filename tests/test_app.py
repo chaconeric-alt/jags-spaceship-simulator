@@ -68,6 +68,12 @@ def test_steps_match_the_engine_with_resisted_attacks(a, b):
     assert {"resist", "held", "release", "purge"} <= seen and ("free" in seen or not S[:, E.ENG_LV].all())
 
 
+def test_every_order_on_the_page_is_accepted():
+    """The page's choices for each order, by the numbers it sends."""
+    for order, column, values in (("range", E.P_RANGE, T.RANGES + [30]), ("posture", E.P_POST, range(3)), ("engineer", E.P_ENG, range(E.E_FLY2 + 1)), ("gunnery", E.P_GUN, range(2))):
+        for v in values: assert A.arrays([dict(ship("Stock Pinnace"), orders={order: str(v)})], [ship("Armored Pinnace")], {})[5][0][column] == v
+
+
 def test_no_engineer_never_repairs():
     S, W, G, names, guns, forced = A.arrays([ship("Stock Pinnace", engineer=False)], [ship("Armored Pinnace")], {})
     p = random_plans(S, W, G, forced, 1)[0]
