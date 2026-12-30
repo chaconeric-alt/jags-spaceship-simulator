@@ -287,7 +287,7 @@ class App:
         G[E.G_CHARGED] = int(bool(ask.get("charged")))
         if ask.get("converge") is not None:       # the page decides, whatever the spreadsheet's Rules tab says
             for setting in (E.G_LINE, E.G_TRACK): G[setting] = (G[setting] or 3) if ask["converge"] else 0
-        if trying: trial.surprise(G, ask.get("surprise") or "ready")
+        if trying: trial.surprise(G, ask.get("surprise") or "ready"); trial.tweak(G, ask.get("tweaks") or [])
         return np.array(S, np.int64), np.array(W, np.int64).reshape(-1, len(E.MOUNT)), G, names, guns, forced
 
     def ask(self, q):
